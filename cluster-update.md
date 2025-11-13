@@ -1,195 +1,230 @@
 # cluster update
 
-⚠️ **Status**: Not working with API tokens
-
-Update all nodes in the Proxmox cluster (apt update && apt upgrade -y).
+Update all nodes in the Proxmox cluster via SSH (apt update && apt upgrade -y).
 
 ## Usage
 
 ```bash
-# Dry run - show what would be done
-pvecli cluster update --dry-run
-
-# Execute updates on all nodes
+# Check for updates (shows what will be updated)
 pvecli cluster update
+
+# Auto-approve and apply updates
+pvecli cluster update --yes
+pvecli cluster update -y
+
+# With custom SSH settings
+pvecli cluster update --ssh-user admin --ssh-key ~/.ssh/custom_key --ssh-port 2222
 ```
 
-## Intended Functionality
+## Features
 
-- Run `apt update` on all cluster nodes
-- Run `apt upgrade -y` on all cluster nodes
-- Cluster-wide system updates from single command
+- Automatic node IP detection from Proxmox API
+- SSH-based updates (no API limitations)
+- Shows available updates before applying
+- Interactive confirmation prompt
+- Auto-approve mode with `--yes` flag
+- Configurable SSH user, key, and port
 - Error handling - continues if one node fails
-- Summary report of successful/failed nodes
+- Summary report in JSON/YAML/Text format
+- Respects output format from config
 
 ## Parameters
 
 | Flag | Type | Description |
 |------|------|-------------|
-| `--dry-run` | bool | Show what would be done without executing |
+| `-y, --yes` | bool | Auto-approve updates without confirmation |
+| `--ssh-user` | string | SSH user (default: root or from config) |
+| `--ssh-key` | string | SSH private key path (default: ~/.ssh/id_rsa or from config) |
+| `--ssh-port` | int | SSH port (default: 22 or from config) |
 
-## Technical Implementation
+## How It Works
 
 ### Process Flow
 
 1. Get all nodes in cluster via `/api2/json/nodes`
-2. For each node:
-   - Execute `apt update` via `/nodes/{node}/execute`
-   - Wait 1 second
-   - Execute `apt upgrade -y` via `/nodes/{node}/execute`
-3. Display summary of results
+2. Get node IPs from `/cluster/status`
+3. For each node via SSH:
+   - Run `apt update -qq`
+   - Run `apt list --upgradable` to check available updates
+   - Display update summary
+4. Ask for confirmation (unless `--yes` is used)
+5. Apply updates with `apt upgrade -y`
+6. Display final summary
 
-### API Endpoint
+### SSH Connection
 
-```
-POST /api2/json/nodes/{node}/execute
-Body: {"command": "apt update"}
-```
+- Uses native SSH client for better terminal handling
+- Supports SSH key authentication
+- Configurable user, key path, and port
+- Settings can be stored in config file
 
-## Problem
+## Examples
 
-### Error
-
-```bash
-✗ Failed to update package list: http 403 for POST /nodes/node01/execute
-{"message":"Permission check failed (user != root@pam)","data":null}
-```
-
-### Root Cause
-
-**Proxmox `/nodes/{node}/execute` endpoint requires `root@pam` user authentication.**
-
-The endpoint does not accept API token authentication, only full session-based authentication with root@pam user.
-
-### Why It Doesn't Work
-
-1. **API Tokens vs Root User**
-   - API tokens work for most REST API requests
-   - Command execution requires root@pam user
-   - This is a security restriction in Proxmox
-
-2. **Security Model**
-   - Executing arbitrary commands is highly privileged
-   - Proxmox restricts this to root@pam only
-   - API tokens cannot execute system commands
-
-3. **Permission Check**
-   - Even with `Sys.Modify` permission on API token
-   - Proxmox explicitly checks for `root@pam` user
-   - Returns 403 if user is not root@pam
-
-## Alternatives
-
-### Option 1: SSH-based Updates (Recommended)
-
-Execute updates via SSH to each node:
+### Check for Updates
 
 ```bash
-# Update single node
-ssh root@node01 "apt update && apt upgrade -y"
-
-# Update all nodes (bash loop)
-for node in node01 node02 node03 node04; do
-  echo "Updating $node..."
-  ssh root@$node "apt update && apt upgrade -y"
-done
+pvecli cluster update
 ```
 
-**Pros**: Works reliably, uses SSH keys, secure.  
-**Cons**: Requires SSH access to all nodes.
-
-### Option 2: Proxmox Web UI
-
-Use the built-in update functionality in Proxmox web interface:
-- Navigate to each node
-- Click "Updates" tab
-- Click "Refresh" and "Upgrade"
-
-### Option 3: Ansible/Automation Tool
-
-Use configuration management tools:
-
-```yaml
-# Ansible playbook example
-- hosts: proxmox_nodes
-  tasks:
-    - name: Update apt cache
-      apt:
-        update_cache: yes
-    - name: Upgrade packages
-      apt:
-        upgrade: dist
-```
-
-### Option 4: Username/Password Login (Not Recommended)
-
-Login as root@pam to get session cookie, then execute commands.
-
-**Issues**: Requires storing passwords, no 2FA support, less secure than API tokens.
-
-## Implementation
-
-### Files
-
-- `/opt/pvectl/cmd/cluster_update.go` - Command implementation
-- `/opt/pvectl/internal/proxmox/client.go` - `RunNodeCommand()` method
-
-### Code
-
-```go
-func (c *Client) RunNodeCommand(node, command string) error {
-    data := map[string]string{
-        "command": command,
+Output (JSON format):
+```json
+{
+  "has_updates": true,
+  "nodes": [
+    {
+      "node": "node01",
+      "ip": "192.168.99.4",
+      "status": "updates_available",
+      "updates_count": 5,
+      "updates_preview": [
+        "proxmox-ve/stable 8.1.0 amd64 [upgradable from: 8.0.2]",
+        "pve-kernel-6.5/stable 8.1.0 all [upgradable from: 8.0.4]"
+      ]
+    },
+    {
+      "node": "node02",
+      "ip": "192.168.99.5",
+      "status": "up_to_date"
     }
-    return c.doRequest("POST", fmt.Sprintf("/nodes/%s/execute", node), nil)
+  ]
 }
 ```
 
-## Testing Results
-
-All nodes tested resulted in 403 Permission check failed:
-
-- API Token + node01: ❌ 403
-- API Token + node02: ❌ 403
-- API Token + node03: ❌ 403
-- API Token + node04: ❌ 403
-- Root token without Privilege Separation: ❌ 403
-
-## Dry Run Mode
-
-The `--dry-run` flag works correctly and shows what would be executed:
-
-```bash
-$ pvecli cluster update --dry-run
-
-╔════════════════════════════════════════════════════════════════╗
-║                    DRY RUN MODE - NO CHANGES                   ║
-╚════════════════════════════════════════════════════════════════╝
-
-Starting cluster-wide system update...
-Found 4 nodes to update
-
-Node: node01
-  → Would run: apt update
-  → Would run: apt upgrade -y
-  ✓ Dry run completed
-
-═══════════════════════════════════════
-Dry Run Summary:
-  Would update: 4 nodes
-═══════════════════════════════════════
+You'll be prompted:
+```
+Do you want to apply these updates? [y/N]:
 ```
 
-## Required Permissions
+### Auto-Approve Updates
 
-- `Sys.Modify` - System modification (not sufficient for API tokens)
-- `root@pam` user - Required for command execution (API tokens not supported)
+```bash
+pvecli cluster update --yes
+```
+
+Skips confirmation and applies updates immediately.
+
+### Text Output Format
+
+```bash
+pvecli config set output_format text
+pvecli cluster update
+```
+
+Output:
+```
+Found 4 nodes in cluster
+SSH User: root
+SSH Key: /root/.ssh/id_rsa
+SSH Port: 22
+
+Checking for updates on all nodes...
+  → node01 (192.168.99.4)... ✓ 5 updates available
+  → node02 (192.168.99.5)... ✓ No updates available
+  → node03 (192.168.99.6)... ✓ 2 updates available
+  → node04 (192.168.99.7)... ✓ No updates available
+
+═══════════════════════════════════════
+Updates Summary:
+═══════════════════════════════════════
+
+node01 (192.168.99.4): Updates available
+  • proxmox-ve/stable 8.1.0 amd64
+  • pve-kernel-6.5/stable 8.1.0 all
+  ... and 3 more
+
+node03 (192.168.99.6): Updates available
+  • pve-firmware/stable 3.9-1 all
+  • pve-qemu-kvm/stable 8.1.2-1 amd64
+
+Do you want to apply these updates? [y/N]:
+```
+
+## Configuration
+
+### SSH Settings in Config
+
+Add SSH settings to your environment in `~/.devxo/pve.yaml`:
+
+```yaml
+environments:
+  homelab:
+    api_url: https://192.168.99.4:8006/api2/json
+    token_id: root@pam!pvecli
+    token_secret: xxx
+    insecure_skip_verify: true
+    ssh_user: root
+    ssh_key_path: /root/.ssh/id_rsa
+    ssh_port: 22
+default_env: homelab
+output_format: json
+```
+
+Then simply run:
+```bash
+pvecli cluster update
+```
+
+### SSH Key Setup
+
+Copy your SSH key to all nodes:
+
+```bash
+# For each node
+ssh-copy-id root@192.168.99.4
+ssh-copy-id root@192.168.99.5
+ssh-copy-id root@192.168.99.6
+ssh-copy-id root@192.168.99.7
+```
+
+Or use the setup wizard:
+```bash
+pvecli config
+```
+
+## Output Formats
+
+The command respects the configured output format:
+
+- **JSON** (default) - Structured output for automation
+- **YAML** - Human-readable structured format
+- **Text** - Pretty formatted text output
+
+Change format:
+```bash
+pvecli config set output_format text
+pvecli config set output_format yaml
+pvecli config set output_format json
+```
+
+## Error Handling
+
+If a node fails, the command continues with other nodes:
+
+```json
+{
+  "nodes": [
+    {
+      "node": "node01",
+      "ip": "192.168.99.4",
+      "status": "error",
+      "error": "SSH connection failed: connection refused"
+    },
+    {
+      "node": "node02",
+      "ip": "192.168.99.5",
+      "status": "up_to_date"
+    }
+  ]
+}
+```
+
+## Requirements
+
+- SSH access to all Proxmox nodes
+- SSH key authentication configured
+- `apt` package manager (Debian-based systems)
 
 ## References
 
 - [Proxmox VE API Documentation](https://pve.proxmox.com/pve-docs/api-viewer/)
-- [Proxmox Node Execute API](https://pve.proxmox.com/pve-docs/api-viewer/index.html#/nodes/{node}/execute)
-
----
-
-**Conclusion**: The cluster update command is implemented correctly but cannot work due to Proxmox API limitations requiring root@pam user for command execution. Use SSH or Proxmox Web UI for system updates.
+- [Debian APT Documentation](https://wiki.debian.org/Apt)

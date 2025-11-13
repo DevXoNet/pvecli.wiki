@@ -1,173 +1,230 @@
 # console
 
-⚠️ **Status**: Not working with API tokens
-
-Interactive TTY console access to VMs and containers via Proxmox API (similar to AWS SSM).
+SSH console access to VMs and containers with automatic IP detection.
 
 ## Usage
 
 ```bash
-pvecli console <vmid> [--source <node>] [--target <node>] [--node <node>]
+# Connect to VM/container (auto-detects IP)
+pvecli console <vmid>
+
+# With custom SSH settings
+pvecli console <vmid> --ssh-user admin --ssh-key ~/.ssh/custom_key --ssh-port 2222
 ```
 
 ### Flags
 
-- `--source NODE` - Source node to create the VNC ticket from (where the API call is made)
-- `--target NODE` - Target node to connect the WebSocket to (where the console connection is established)
-- `--node NODE` - Legacy flag for node override (kept for backward compatibility)
+| Flag | Type | Description |
+|------|------|-------------|
+| `--ssh-user` | string | SSH user (default: root or from config) |
+| `--ssh-key` | string | SSH private key path (default: ~/.ssh/id_rsa or from config) |
+| `--ssh-port` | int | SSH port (default: 22 or from config) |
 
 ### Examples
 
 ```bash
-# Auto-detect node where VM is located
-pvecli console 202
+# Connect to VM with Guest Agent
+pvecli console 502
 
-# Specify source node (searches VM only on that node)
-pvecli console 202 --source node04
+# Connect to LXC container
+pvecli console 100
 
-# Specify both source and target nodes
-pvecli console 202 --source node04 --target node04
+# Custom SSH user
+pvecli console 502 --ssh-user admin
 
-# Create ticket from one node, connect to another
-pvecli console 202 --source node01 --target node04
+# Custom SSH key
+pvecli console 502 --ssh-key /root/.ssh/custom_key
 ```
 
-**Important Notes:**
-- Use **node names** (e.g., `node04`), not IP addresses (e.g., `192.168.99.7`)
-- IP addresses will cause "proxy loop detected" errors in Proxmox API
-- When `--source` is specified, the VM is searched only on that node
-- When `--source` is not specified, all nodes are searched automatically
+## Features
 
-## Intended Functionality
+- **Automatic IP detection** from QEMU Guest Agent (VMs) or network config (containers)
+- **Direct SSH connection** to VM/container
+- **Fallback to node SSH** if IP detection fails
+- **Configurable SSH settings** (user, key, port)
+- **Works with both VMs and containers**
+- **SSH key authentication**
 
-- Open interactive console to VM/container
-- No SSH required
-- No agent installation needed
-- Automatic terminal resizing
-- Works with QEMU VMs and LXC containers
-
-## Technical Implementation
-
-### Architecture
-
-```
-pvecli → Proxmox API (termproxy) → WebSocket → VM/LXC Console
-```
+## How It Works
 
 ### Process Flow
 
-1. Locate node where VM/container is running
-2. Create termproxy session via POST to `/nodes/{node}/{type}/{vmid}/termproxy`
-3. Receive VNC ticket and port from Proxmox
-4. Attempt WebSocket connection to `/nodes/{node}/vncwebsocket`
-5. Send authentication message `username:ticket`
+1. **Locate VM/container** - Find which node hosts the instance
+2. **Get IP address**:
+   - For VMs: Query QEMU Guest Agent via `/nodes/{node}/qemu/{vmid}/agent/network-get-interfaces`
+   - For containers: Parse IP from network config via `/nodes/{node}/lxc/{vmid}/config`
+3. **Connect via SSH** - Use native SSH client to connect
+4. **Fallback** - If IP detection fails, connect to node SSH with instructions
 
-### API Endpoints
+### IP Detection
 
-**Step 1**: Create termproxy session ✅ Works
-```
-POST /api2/json/nodes/{node}/qemu/{vmid}/termproxy
-```
+#### For VMs (QEMU Guest Agent)
 
-**Step 2**: WebSocket connection ❌ Fails with 401
-```
-wss://{host}:8006/api2/json/nodes/{node}/vncwebsocket?port=5900&vncticket=...
-```
-
-## Problem
-
-### Error
+Requires QEMU Guest Agent installed and running in the VM:
 
 ```bash
-Error: websocket dial failed (status 401): websocket: bad handshake
+# Install in VM (Debian/Ubuntu)
+apt install qemu-guest-agent
+systemctl enable --now qemu-guest-agent
+
+# Install in VM (CentOS/RHEL)
+yum install qemu-guest-agent
+systemctl enable --now qemu-guest-agent
 ```
 
-### Root Cause
+The command queries the agent for network interfaces and extracts the first non-loopback IPv4 address.
 
-**Proxmox WebSocket termproxy endpoint does not support API token authentication.**
+#### For Containers (Network Config)
 
-WebSocket connections require full session authentication (session cookie from login), not API tokens.
+Reads the static IP from the container's `net0` configuration:
 
-### Why It Doesn't Work
+```
+net0: name=eth0,bridge=vmbr0,ip=192.168.99.100/24,gw=192.168.99.1
+```
 
-1. **API Tokens vs Session Cookies**
-   - API tokens work for REST API requests
-   - WebSocket connections require session cookies
-   - Session cookies obtained only via username/password login
+Note: DHCP-configured containers will fall back to node SSH.
 
-2. **Security Model**
-   - WebSocket connections are more sensitive than REST API
-   - Proxmox requires full session authentication for WebSocket
-   - This is a security feature, not a bug
+## Examples
 
-### Attempted Solutions
-
-All attempts failed with 401 Unauthorized:
-
-- ❌ Cookie header with VNC ticket
-- ❌ Authentication message after connection
-- ❌ Different WebSocket paths
-- ❌ Connecting to different nodes
-- ❌ Empty headers
-
-## Alternatives
-
-### Option 1: Username/Password Login (Not Recommended)
-
-Login to get session cookie, then use for WebSocket.
-
-**Issues**: Requires storing passwords, no 2FA support, less secure than API tokens.
-
-### Option 2: SSH to Proxmox Node (Recommended)
+### VM with QEMU Guest Agent
 
 ```bash
-ssh root@node04 "qm terminal 230"
+$ pvecli console 502
+Locating instance 502...
+Getting IP from QEMU Guest Agent...
+Found vm 502 with IP 192.168.99.204
+Connecting to root@192.168.99.204:22...
+
+Linux vm-502 5.15.0-91-generic #101-Ubuntu SMP
+root@vm-502:~#
 ```
 
-**Pros**: Works reliably, uses SSH keys, secure.  
-**Cons**: Requires SSH access to nodes.
+### LXC Container with Static IP
 
-### Option 3: Proxmox Web UI
+```bash
+$ pvecli console 100
+Locating instance 100...
+Getting IP from container config...
+Found ct 100 with IP 192.168.99.35
+Connecting to root@192.168.99.35:22...
 
-Use the built-in console in Proxmox web interface.
-
-### Option 4: Feature Request
-
-Request Proxmox team to add API token support for WebSocket connections.
-
-## Implementation
-
-### Files
-
-- `/opt/pvectl/cmd/console.go` - Command implementation
-- `/opt/pvectl/internal/console/vnc.go` - WebSocket VNC client
-- `/opt/pvectl/internal/proxmox/client.go` - Proxmox API methods
-
-### Dependencies
-
-```go
-github.com/gorilla/websocket v1.5.3  // WebSocket client
-golang.org/x/term v0.27.0            // Terminal control
-golang.org/x/crypto v0.31.0          // Crypto functions
+Linux Python-dev 6.8.4-3-pve #1 SMP PREEMPT_DYNAMIC
+root@Python-dev:~#
 ```
 
-## Testing Results
+### VM without Guest Agent (Fallback)
 
-All configurations tested resulted in 401 Unauthorized:
+```bash
+$ pvecli console 100
+Locating instance 100...
+Getting IP from QEMU Guest Agent...
+Could not get vm IP: QEMU guest agent is not running
 
-- API Token + cluster IP
-- API Token + VM node
-- API Token + node IP address
-- Different WebSocket paths
-- With/without Cookie headers
-- Root token without Privilege Separation
+Falling back to node SSH connection...
+After connecting, use:
+  qm terminal 100    (for VM console)
+
+Connecting to node node01 (192.168.99.4) as root@192.168.99.4:22...
+
+Linux node01 6.14.11-4-pve #1 SMP PREEMPT_DYNAMIC
+root@node01:~# qm terminal 100
+```
+
+## Configuration
+
+### SSH Settings in Config
+
+Add SSH settings to your environment in `~/.devxo/pve.yaml`:
+
+```yaml
+environments:
+  homelab:
+    api_url: https://192.168.99.4:8006/api2/json
+    token_id: root@pam!pvecli
+    token_secret: xxx
+    insecure_skip_verify: true
+    ssh_user: root
+    ssh_key_path: /root/.ssh/id_rsa
+    ssh_port: 22
+default_env: homelab
+```
+
+Then simply run:
+```bash
+pvecli console <vmid>
+```
+
+### SSH Key Setup
+
+Copy your SSH key to VMs/containers:
+
+```bash
+# For VMs/containers
+ssh-copy-id root@192.168.99.204
+ssh-copy-id root@192.168.99.35
+```
+
+Or use cloud-init for VMs:
+
+```yaml
+# cloud-init user-data
+users:
+  - name: root
+    ssh_authorized_keys:
+      - ssh-rsa AAAAB3NzaC1yc2E... root@proxmox
+```
+
+## Requirements
+
+### For VMs
+- QEMU Guest Agent installed and running
+- SSH server running in VM
+- SSH key authentication configured
+
+### For Containers
+- Static IP configured in `net0`
+- SSH server running in container
+- SSH key authentication configured
+
+### For Fallback (Node SSH)
+- SSH access to Proxmox nodes
+- SSH key authentication configured on nodes
+
+## Troubleshooting
+
+### Permission Denied (publickey)
+
+SSH key not copied to VM/container:
+
+```bash
+ssh-copy-id root@<vm-ip>
+```
+
+### QEMU Guest Agent Not Running
+
+Install and enable the agent:
+
+```bash
+# Debian/Ubuntu
+apt install qemu-guest-agent
+systemctl enable --now qemu-guest-agent
+
+# CentOS/RHEL
+yum install qemu-guest-agent
+systemctl enable --now qemu-guest-agent
+```
+
+### Container IP Not Detected
+
+Ensure static IP is configured:
+
+```bash
+# In Proxmox
+pct set 100 -net0 name=eth0,bridge=vmbr0,ip=192.168.99.100/24,gw=192.168.99.1
+```
 
 ## References
 
 - [Proxmox VE API Documentation](https://pve.proxmox.com/pve-docs/api-viewer/)
-- [Proxmox pve-xtermjs](https://github.com/proxmox/pve-xtermjs)
-- [Forum: termproxy via Python](https://forum.proxmox.com/threads/try-to-use-termproxy-via-python-and-websockets.89194/)
-
----
-
-**Conclusion**: The console function is technically implemented correctly but cannot work due to Proxmox API limitations regarding WebSocket authentication with API tokens. Use SSH or Proxmox Web UI for console access.
+- [QEMU Guest Agent](https://pve.proxmox.com/wiki/Qemu-guest-agent)
+- [LXC Network Configuration](https://pve.proxmox.com/wiki/Linux_Container)

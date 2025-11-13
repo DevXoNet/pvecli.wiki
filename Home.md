@@ -4,28 +4,27 @@ Technical documentation for all `pvecli` commands.
 
 | Command | Description |
 |---------|-------------|
-| [backup](backup.md) | Create and manage backups |
-| [clone](clone.md) | Clone VM templates (full/linked) |
-| [cluster](cluster.md) | Cluster operations |
-| [cluster update](cluster-update.md) | Update all nodes ⚠️ |
-| [config](config.md) | Configure pvecli |
-| [console](console.md) | Interactive console ⚠️ |
-| [disk](disk.md) | Disk management operations |
-| [info](info.md) | Show VM/container configuration |
-| [list](list.md) | List all VMs and containers |
-| [migrate](migrate.md) | Migrate VM/container to another node |
-| [reboot](reboot.md) | Reboot a VM/container |
-| [shutdown](shutdown.md) | Shutdown a VM/container |
-| [snapshot](snapshot.md) | Create and manage snapshots |
-| [start](start.md) | Start a VM/container |
-| [status](status.md) | Check VM/container status |
-| [stop](stop.md) | Stop a VM/container |
-| [suspend](suspend-resume.md) | Suspend and resume VMs |
-| [task](task.md) | Monitor and manage tasks |
-| [template](template.md) | Convert VM to template |
-| [top](top.md) | Real-time monitoring with graphs |
+| [backup](backup) | Create and manage backups |
+| [clone](clone) | Clone VM templates (full/linked) |
+| [cluster](cluster) | Cluster operations |
+| [cluster update](cluster-update) | Update all nodes via SSH |
+| [config](config) | Configure pvecli |
+| [console](console) | SSH console with IP auto-detection |
+| [disk](disk) | Disk management operations |
+| [info](info) | Show VM/container configuration |
+| [list](list) | List all VMs and containers |
+| [migrate](migrate) | Migrate VM/container to another node |
+| [reboot](reboot) | Reboot a VM/container |
+| [shutdown](shutdown) | Shutdown a VM/container |
+| [snapshot](snapshot) | Create and manage snapshots |
+| [start](start) | Start a VM/container |
+| [status](status) | Check VM/container status |
+| [stop](stop) | Stop a VM/container |
+| [suspend](suspend-resume) | Suspend and resume VMs |
+| [task](task) | Monitor and manage tasks |
+| [template](template) | Convert VM to template |
+| [top](top) | Real-time monitoring with graphs |
 
-⚠️ = Known limitations with API tokens
 
 ## Authentication
 
@@ -63,7 +62,7 @@ pvecli -e prod list
 pvecli -e dev start 100
 ```
 
-See [config.md](config.md) for detailed multi-cluster setup.
+See [config](config) for detailed multi-cluster setup.
 
 ## Output Formats
 
@@ -82,4 +81,4 @@ See [config.md](config.md) for detailed multi-cluster setup.
 
 ---
 
-**Note**: Console command has known limitations with API tokens. See [console.md](console.md) for details.
+**Note**: Commands `console` and `cluster update` use SSH for direct access to nodes/VMs/containers. See their documentation for SSH setup instructions.
