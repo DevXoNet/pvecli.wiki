@@ -1,89 +1,111 @@
 # snapshot
 
-Create backup snapshots of VMs and containers to PBS (Proxmox Backup Server) or NFS storage.
+Create and manage snapshots of VMs and containers.
 
 ## Usage
 
 ```bash
-pvecli snapshot <vmid> --pbs
-pvecli snapshot <vmid> --nfs
+# Create snapshot
+pvecli snapshot <vmid> [--name <name>] [--description <desc>] [--no-ram]
+
+# Delete snapshot
+pvecli snapshot del <vmid> --name <name>
 ```
 
 ## Description
 
-The snapshot command creates a backup of a VM or container using Proxmox vzdump API. The backup is created in snapshot mode for minimal downtime and automatically includes metadata notes with VM information.
+The snapshot command creates instant snapshots of VMs and containers. Snapshots capture the current state and can be used to quickly restore to a previous point in time.
+
+**Note:** This is different from backups. Snapshots are stored on the same storage as the VM/container and are meant for quick rollbacks, not long-term backup storage.
 
 ## Features
 
-- Auto-detects PBS or NFS storage on the target node
-- Creates backups in snapshot mode (minimal downtime)
-- Automatically adds descriptive notes to each backup
+- Creates instant snapshots of VMs and containers
+- Includes RAM state by default for QEMU VMs (live snapshots)
+- Automatic snapshot name generation if not specified
+- Checks for duplicate snapshot names before creation
+- Delete snapshots by name
 - Supports both VMs (QEMU) and containers (LXC)
-- Returns task ID for monitoring backup progress
+- Returns task ID for monitoring progress
 - Respects configured output format (JSON, YAML, or Text)
 
 ## Flags
 
-- `--pbs` - Use PBS (Proxmox Backup Server) storage (auto-detected)
-- `--nfs` - Use NFS storage (auto-detected)
+### Create Snapshot
 
-Note: Exactly one of `--pbs` or `--nfs` must be specified.
+- `--name` - Snapshot name (auto-generated with timestamp if not specified)
+- `--description` - Snapshot description (optional)
+- `--no-ram` - Exclude RAM/VM state from snapshot (RAM included by default for QEMU VMs)
+
+### Delete Snapshot
+
+- `--name` - Snapshot name to delete (required)
 
 ## Examples
 
-### Create PBS backup
+### Create snapshot with auto-generated name
 
 ```bash
-pvecli snapshot 230 --pbs
+pvecli snapshot 100
 ```
 
 Output (JSON format):
 ```json
 {
-  "node": "node04",
+  "description": "",
+  "node": "node01",
+  "snapshot": "snap_1699876800",
   "status": "started",
-  "storage": "PBS_HomeLAB",
-  "storage_type": "pbs",
-  "task_id": "UPID:node04:001B123A:02102141:690CB36E:vzdump:230:root@pam!pvecli:",
+  "task_id": "UPID:node01:0021725B:029669CF:6915DA60:qmsnapshot:100:root@pam!pvecli:",
   "type": "vm",
-  "vmid": "230"
+  "vmid": "100"
 }
 ```
 
-### Create NFS backup
+### Create snapshot with custom name and description
 
 ```bash
-pvecli snapshot 202 --nfs
+pvecli snapshot 100 --name my-snapshot --description "Before upgrade"
 ```
 
 Output (JSON format):
 ```json
 {
-  "node": "node02",
+  "description": "Before upgrade",
+  "node": "node01",
+  "snapshot": "my-snapshot",
   "status": "started",
-  "storage": "nfs-backup",
-  "storage_type": "nfs",
-  "task_id": "UPID:node02:001B123A:02102141:690CB36E:vzdump:202:root@pam!pvecli:",
+  "task_id": "UPID:node01:0021725B:029669CF:6915DA60:qmsnapshot:100:root@pam!pvecli:",
   "type": "vm",
-  "vmid": "202"
+  "vmid": "100"
 }
 ```
 
-### Container backup
+### Create snapshot without RAM (disk only)
 
 ```bash
-pvecli snapshot 100 --pbs
+pvecli snapshot 100 --name disk-only --no-ram
+```
+
+This creates a snapshot of the disk only, without including the VM's RAM state. Useful for:
+- Smaller snapshot size
+- Snapshots of stopped VMs
+- LXC containers (which don't support RAM snapshots)
+
+### Delete snapshot
+
+```bash
+pvecli snapshot del 100 --name my-snapshot
 ```
 
 Output (JSON format):
 ```json
 {
   "node": "node01",
-  "status": "started",
-  "storage": "PBS_HomeLAB",
-  "storage_type": "pbs",
-  "task_id": "UPID:node01:0020B483:02108968:690CB478:vzdump:100:root@pam!pvecli:",
-  "type": "ct",
+  "snapshot": "my-snapshot",
+  "status": "deleted",
+  "task_id": "UPID:node01:0021725C:029669D0:6915DA61:qmdelsnapshot:100:root@pam!pvecli:",
+  "type": "vm",
   "vmid": "100"
 }
 ```
@@ -94,183 +116,223 @@ Output (JSON format):
 
 The command automatically locates which node the VM/container is running on by querying the Proxmox API.
 
-### 2. Storage Auto-Detection
+### 2. Duplicate Name Check
 
-Based on the flag provided (`--pbs` or `--nfs`), the command queries the node's storage configuration and automatically selects the first available storage of the requested type.
+Before creating a snapshot, the command checks if a snapshot with the same name already exists. If it does, an error is returned:
 
-If no storage of the requested type is found, an error is returned:
-
-```
-Error: no pbs storage found on node node04
-```
-
-### 3. Backup Creation
-
-The backup is created using the Proxmox vzdump API with the following parameters:
-
-- **Mode**: `snapshot` - Creates a snapshot for minimal downtime
-- **Storage**: Auto-detected PBS or NFS storage
-- **Notes Template**: Automatically includes descriptive metadata
-
-### 4. Backup Notes
-
-Each backup automatically includes notes with the following template:
-
-```
-Backup of {{guestname}} (VMID: {{vmid}}) from node {{node}} in cluster {{cluster}}
+```json
+{
+  "error": "snapshot name 'my-snapshot' already exists",
+  "status": "failed",
+  "vmid": "100"
+}
 ```
 
-Proxmox automatically replaces the template variables:
-- `{{guestname}}` - VM/CT name (e.g., "k8s-master")
-- `{{vmid}}` - VM ID (e.g., "230")
-- `{{node}}` - Node name (e.g., "node04")
-- `{{cluster}}` - Cluster name
+### 3. Snapshot Creation
 
-Example result:
+The snapshot is created using the Proxmox snapshot API:
+
+- **QEMU VMs**: `POST /nodes/{node}/qemu/{vmid}/snapshot`
+- **LXC Containers**: `POST /nodes/{node}/lxc/{vmid}/snapshot`
+
+### 4. RAM State (QEMU VMs only)
+
+By default, QEMU VM snapshots include the RAM state (`vmstate=1`). This creates a "live snapshot" that captures:
+- Disk state
+- RAM contents
+- Running processes
+
+When restored, the VM continues from the exact point where the snapshot was taken.
+
+**LXC containers** do not support RAM snapshots - they only snapshot the filesystem.
+
+### 5. Auto-Generated Names
+
+If no `--name` is provided, a snapshot name is automatically generated using the current Unix timestamp:
+
 ```
-Backup of k8s-master (VMID: 230) from node node04 in cluster production
+snap_1699876800
 ```
 
 ## Error Handling
 
-### No flag specified
+### Duplicate snapshot name
 
 ```bash
-pvecli snapshot 230
+pvecli snapshot 100 --name my-snapshot
+# Run again with same name
+pvecli snapshot 100 --name my-snapshot
 ```
 
-```
-Error: either --pbs or --nfs flag is required
-```
-
-### Both flags specified
-
-```bash
-pvecli snapshot 230 --pbs --nfs
-```
-
-```
-Error: cannot use both --pbs and --nfs flags together
+Output:
+```json
+{
+  "error": "snapshot name 'my-snapshot' already exists",
+  "status": "failed",
+  "vmid": "100"
+}
 ```
 
-### Storage not found
+### Delete without name
 
 ```bash
-pvecli snapshot 230 --pbs
+pvecli snapshot del 100
 ```
 
-```
-Error: no pbs storage found on node node04
+Output:
+```json
+{
+  "error": "--name flag is required",
+  "status": "failed",
+  "vmid": "100"
+}
 ```
 
-### Wrong storage type
+### Snapshot not found
 
-If a storage exists but is not the correct type, the command will skip it and continue searching. If no matching storage is found, an error is returned.
+```bash
+pvecli snapshot del 100 --name nonexistent
+```
+
+Output:
+```json
+{
+  "error": "snapshot 'nonexistent' not found",
+  "status": "failed",
+  "vmid": "100"
+}
+```
 
 ## Output Formats
 
-The command respects the configured output format setting and outputs only the final result without intermediate messages.
+The command respects the configured output format setting.
 
 ### JSON Format (default)
 
 ```json
 {
-  "node": "node04",
+  "description": "Before upgrade",
+  "node": "node01",
+  "snapshot": "my-snapshot",
   "status": "started",
-  "storage": "PBS_HomeLAB",
-  "storage_type": "pbs",
-  "task_id": "UPID:node04:001B123A:02102141:690CB36E:vzdump:230:root@pam!pvecli:",
+  "task_id": "UPID:node01:0021725B:029669CF:6915DA60:qmsnapshot:100:root@pam!pvecli:",
   "type": "vm",
-  "vmid": "230"
+  "vmid": "100"
 }
 ```
 
 ### YAML Format
 
 ```yaml
-node: node04
+description: Before upgrade
+node: node01
+snapshot: my-snapshot
 status: started
-storage: PBS_HomeLAB
-storage_type: pbs
-task_id: 'UPID:node04:001B123A:02102141:690CB36E:vzdump:230:root@pam!pvecli:'
+task_id: 'UPID:node01:0021725B:029669CF:6915DA60:qmsnapshot:100:root@pam!pvecli:'
 type: vm
-vmid: "230"
+vmid: "100"
 ```
 
 ### Text Format
 
 ```
-Backup task started: UPID:node04:001B123A:02102141:690CB36E:vzdump:230:root@pam!pvecli:
+Snapshot 'my-snapshot' created successfully
+Task ID: UPID:node01:0021725B:029669CF:6915DA60:qmsnapshot:100:root@pam!pvecli:
 Use 'pvecli task <task_id>' to monitor progress
 ```
 
-## Monitoring Backup Progress
+## Monitoring Snapshot Progress
 
-The command returns a task ID (UPID) that can be used to monitor the backup progress. While pvecli does not currently have a built-in task monitoring command, you can check the task status in the Proxmox web interface under:
+The command returns a task ID (UPID) that can be used to monitor the snapshot progress:
+
+```bash
+pvecli task <task_id>
+```
+
+Or check in the Proxmox web interface:
 
 ```
 Datacenter > Tasks
 ```
 
-Or use the Proxmox API directly:
-
-```bash
-# Example using curl (requires authentication)
-curl -k "https://proxmox-host:8006/api2/json/nodes/node04/tasks/UPID:..."
-```
-
 ## Technical Details
 
-### API Endpoint
+### API Endpoints
 
+**Create Snapshot:**
 ```
-POST /api2/json/nodes/{node}/vzdump
+POST /api2/json/nodes/{node}/qemu/{vmid}/snapshot
+POST /api2/json/nodes/{node}/lxc/{vmid}/snapshot
+```
+
+**Delete Snapshot:**
+```
+DELETE /api2/json/nodes/{node}/qemu/{vmid}/snapshot/{snapname}
+DELETE /api2/json/nodes/{node}/lxc/{vmid}/snapshot/{snapname}
+```
+
+**List Snapshots:**
+```
+GET /api2/json/nodes/{node}/qemu/{vmid}/snapshot
+GET /api2/json/nodes/{node}/lxc/{vmid}/snapshot
 ```
 
 ### Parameters
 
-- `vmid` - VM/CT ID to backup
-- `storage` - Target storage name (auto-detected)
-- `mode` - Set to "snapshot" for minimal downtime
-- `remove` - Set to "0" to keep old backups
-- `notes-template` - Template for backup notes
+- `snapname` - Snapshot name
+- `description` - Optional description
+- `vmstate` - Include RAM state (1 or 0, QEMU VMs only)
 
-### Storage Types
+### Snapshot Types
 
-The command supports two storage types:
+1. **Live Snapshot (QEMU VMs with RAM)**
+   - Includes disk + RAM state
+   - VM can be restored to exact running state
+   - Larger snapshot size
+   - Default behavior
 
-1. **PBS (Proxmox Backup Server)** - Deduplicated backup storage
-   - Type identifier: `pbs`
-   - Recommended for production backups
-   - Supports incremental backups and deduplication
-
-2. **NFS (Network File System)** - Network-attached storage
-   - Type identifier: `nfs`
-   - Standard file-based backups
-   - Compatible with any NFS server
+2. **Disk Snapshot (--no-ram or LXC)**
+   - Includes disk state only
+   - VM must be restarted after restore
+   - Smaller snapshot size
+   - Only option for LXC containers
 
 ## Best Practices
 
-1. **Use PBS for production** - PBS provides better deduplication and incremental backups
-2. **Monitor backup tasks** - Check task completion in Proxmox web interface
-3. **Verify backups** - Periodically test backup restoration
-4. **Schedule regular backups** - Use Proxmox backup scheduler for automated backups
-5. **Keep multiple backup copies** - Store backups on different storage systems
+1. **Use descriptive names** - Name snapshots clearly (e.g., "before-kernel-upgrade")
+2. **Add descriptions** - Document why the snapshot was created
+3. **Clean up old snapshots** - Delete snapshots after they're no longer needed
+4. **Don't rely on snapshots for backups** - Use proper backups for long-term storage
+5. **Monitor snapshot tasks** - Check task completion before making changes
+6. **Limit snapshot count** - Too many snapshots can impact performance
+7. **Use --no-ram for disk-only** - When RAM state is not needed
 
 ## Limitations
 
-- Only creates single VM/CT backups (no bulk operations)
-- Requires at least one PBS or NFS storage configured on the node
-- Does not wait for backup completion (returns immediately with task ID)
-- Cannot specify custom backup retention policies (use Proxmox backup jobs for this)
+- Snapshots are stored on the same storage as the VM/container
+- Not suitable for long-term backup storage
+- LXC containers do not support RAM snapshots
+- Snapshot names must be unique per VM/container
+- Does not wait for snapshot completion (returns immediately with task ID)
+- Cannot snapshot running VMs with certain configurations (e.g., raw disks)
+
+## Snapshots vs Backups
+
+| Feature | Snapshots | Backups |
+|---------|-----------|----------|
+| Storage | Same as VM | Separate storage (PBS/NFS) |
+| Speed | Very fast | Slower |
+| Use case | Quick rollback | Long-term storage |
+| Impact on source | Uses source storage | Independent |
+| Recommended for | Testing, upgrades | Disaster recovery |
 
 ## Related Commands
 
 - `pvecli list` - List all VMs and containers
 - `pvecli status <vmid>` - Check VM/CT status
-- `pvecli cluster` - View cluster storage information
+- `pvecli task <task_id>` - Monitor task progress
 
 ## See Also
 
-- [Proxmox Backup Server Documentation](https://pbs.proxmox.com/docs/)
+- [Proxmox VE Snapshots Documentation](https://pve.proxmox.com/wiki/Snapshots)
 - [Proxmox VE Backup and Restore](https://pve.proxmox.com/wiki/Backup_and_Restore)
