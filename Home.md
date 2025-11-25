@@ -4,6 +4,7 @@ Technical documentation for all `pvecli` commands.
 
 | Command | Description |
 |---------|-------------|
+| [agent](agent) | Interact with QEMU Guest Agent |
 | [backup](backup) | Create and manage backups |
 | [clone](clone) | Clone VM templates (full/linked) |
 | [cluster](cluster) | Cluster operations |
@@ -13,7 +14,10 @@ Technical documentation for all `pvecli` commands.
 | [disk](disk) | Disk management operations |
 | [info](info) | Show VM/container configuration |
 | [list](list) | List all VMs and containers |
+| [lxc](lxc) | LXC container operations and templates |
 | [migrate](migrate) | Migrate VM/container to another node |
+| [novnc](novnc) | Console access (browser/terminal/VNC) |
+| [oci](oci) | OCI image operations (Proxmox VE 9.1+) |
 | [reboot](reboot) | Reboot a VM/container |
 | [shutdown](shutdown) | Shutdown a VM/container |
 | [snapshot](snapshot) | Create and manage snapshots |
@@ -81,4 +85,4 @@ See [config](config) for detailed multi-cluster setup.
 
 ---
 
-**Note**: Commands `console` and `cluster update` use SSH for direct access to nodes/VMs/containers. See their documentation for SSH setup instructions.
+**Note**: Commands `console`, `novnc`, and `cluster update` use SSH for direct access to nodes/VMs/containers. See their documentation for SSH setup instructions.
