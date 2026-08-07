@@ -50,7 +50,7 @@ environments:
 default_env: prod
 
 # Global settings
-output_format: json
+output_format: text
 debug: false
 ```
 
@@ -63,7 +63,7 @@ api_url: "https://proxmox.example.com:8006/api2/json"
 token_id: "root@pam!cli"
 token_secret: "your-secret-here"
 insecure_skip_verify: false
-output_format: "json"
+output_format: "text"
 ```
 
 This format is automatically converted to an environment named `default`.
@@ -76,7 +76,7 @@ This format is automatically converted to an environment named `default`.
 |--------|------|-------------|---------|
 | `environments` | map | Map of environment configurations | Required |
 | `default_env` | string | Default environment name | First environment |
-| `output_format` | string | Output format (json/yaml/text) | `json` |
+| `output_format` | string | Output format (text/json/yaml) | `text` |
 | `debug` | bool | Enable debug mode | `false` |
 
 ### Per-Environment Options
@@ -150,7 +150,7 @@ pvecli config list
   Token ID: root@pam!staging-token
 
 Default environment: prod
-Output format: json
+Output format: text
 ```
 
 ## Using Multiple Environments
@@ -180,7 +180,7 @@ pvecli --env dev list
 pvecli -e dev stop 200
 
 # Staging cluster
-pvecli --env staging list --table
+pvecli --env staging list
 pvecli -e staging migrate 100 node02
 ```
 
@@ -209,7 +209,7 @@ pvecli config list
 
 ```bash
 # List VMs in production
-pvecli -e prod list --table
+pvecli -e prod list
 
 # Start VM in development
 pvecli -e dev start 100
@@ -241,20 +241,30 @@ Environment 'prod' already exists. Overwrite? (yes/no): yes
 
 ## Output Formats
 
-Available formats (set in configuration):
-- `json` - JSON format (default, machine-readable)
-- `yaml` - YAML format (human-readable)
-- `text` - Plain text format
+Available formats:
+- `text` - Default, human-readable tables and summaries
+- `json` - Structured output for scripts and automation
+- `yaml` - Structured YAML output
 
-Example:
+Set the persistent default in the configuration:
+
 ```yaml
-output_format: yaml
+output_format: text
 ```
+
+Override it for one command with the global `--output`/`-o` flag:
+
+```bash
+pvecli cluster -o json
+pvecli ceph status --output yaml
+```
+
+The command-line flag has higher priority than `output_format`.
 
 ## Security Best Practices
 
 ### File Permissions
-- Configuration file is automatically created with 600 permissions (owner read/write only)
+- The configuration file is created and rewritten with `0600` permissions (owner read/write only), including existing files with broader permissions
 - Contains sensitive API credentials
 - Never commit `~/.devxo/pve.yaml` to version control
 

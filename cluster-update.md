@@ -156,7 +156,7 @@ environments:
     ssh_key_path: /root/.ssh/id_rsa
     ssh_port: 22
 default_env: homelab
-output_format: json
+output_format: text
 ```
 
 Then simply run:
@@ -185,8 +185,9 @@ pvecli config
 
 The command respects the configured output format:
 
-- **JSON** (default) - Structured output for automation
-- **YAML** - Human-readable structured format
+- **Text** (default) - Interactive progress and human-readable summaries
+- **JSON** (`-o json`) - Structured output for automation
+- **YAML** (`-o yaml`) - Human-readable structured format
 - **Text** - Pretty formatted text output
 
 Change format:

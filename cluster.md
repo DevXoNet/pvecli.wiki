@@ -1,111 +1,85 @@
 # cluster
 
-Display cluster overview and resource information.
+Display a human-friendly overview of Proxmox cluster health, resources, mounted storage, and nodes.
 
 ## Usage
 
 ```bash
-# Show cluster overview
 pvecli cluster
-
-# Show cluster resources
-pvecli cluster resources
 ```
 
-## Output
+The default `text` output includes:
 
-### Cluster Overview
+- cluster health and online/offline node counts;
+- running and stopped VM/container counts;
+- template count;
+- CPU, memory, and storage usage with progress bars;
+- mounted PBS, NFS, ZFS, and Ceph RBD storage;
+- per-node IP address, state, CPU, memory, and uptime.
 
-```
-╔════════════════════════════════════════╗
-║         Proxmox Cluster Overview       ║
-╚════════════════════════════════════════╝
+## Human-readable output
 
-Cluster: production-cluster
-
-Nodes:
-  • node01 (192.168.99.4) - online
-  • node02 (192.168.99.5) - online
-  • node03 (192.168.99.6) - online
-  • node04 (192.168.99.7) - online
-
-Resources:
-  VMs:        15
-  Containers: 8
-  Total:      23
-
-Status: All nodes online
+```bash
+pvecli cluster
 ```
 
-### Cluster Resources
+```text
+╔════════════════════════════════════════════════════════════════════════════════════════╗
+║                          PROXMOX CLUSTER OVERVIEW - production                         ║
+╚════════════════════════════════════════════════════════════════════════════════════════╝
 
-Shows detailed resource usage per node:
-
-```
-Node: node01
-  CPU:    25% (4/16 cores)
-  Memory: 45% (18GB/40GB)
-  VMs:    4
-  Status: online
-
-Node: node02
-  CPU:    15% (2/16 cores)
-  Memory: 30% (12GB/40GB)
-  VMs:    3
-  Status: online
+  CLUSTER STATUS |       NODES        |       VMS       |   CONTAINERS   | TEMPLATES
+-----------------+--------------------+-----------------+----------------+------------
+  ✓ Healthy      | 5 online / 5 total | 14 run / 2 stop | 3 run / 1 stop |         8
 ```
 
-## Subcommands
+## Structured output for automation
 
-| Subcommand | Description |
-|------------|-------------|
-| `cluster` | Show cluster overview |
-| `cluster resources` | Show detailed resources |
-| `cluster update` | Update all nodes (see [cluster-update.md](cluster-update.md)) |
+Use the global `--output`/`-o` flag instead of parsing the formatted tables:
 
-## API Endpoints
-
+```bash
+pvecli cluster -o json
+pvecli cluster --output yaml
 ```
-GET /api2/json/nodes
+
+The JSON result contains:
+
+- `cluster` - cluster name;
+- `health` - status and node counts;
+- `instances` - VM, container, and template counts;
+- `resources` - CPU, memory, and storage metrics;
+- `nodes` - per-node status and resource usage.
+
+Example automation:
+
+```bash
+pvecli cluster -o json | jq '.health.status'
+pvecli cluster -o json | jq '.nodes[] | select(.status != "online")'
+```
+
+## Environment selection
+
+```bash
+pvecli cluster -e prod
+pvecli cluster --env dev -o json
+```
+
+## API endpoints
+
+```text
+GET /api2/json/cluster/status
 GET /api2/json/cluster/resources
+GET /api2/json/nodes
 GET /api2/json/nodes/{node}/status
 ```
 
-## Features
+## Required permissions
 
-- Cluster-wide overview
-- Node status monitoring
-- Resource usage statistics
-- VM/container count per node
-- Online/offline status
+- `Sys.Audit` - View cluster, node, resource, and storage information
 
-## Examples
+## See also
 
-### Check cluster health
-```bash
-pvecli cluster | grep -i "status"
-```
-
-### Get node count
-```bash
-pvecli cluster | grep "Nodes:" -A 10 | grep "•" | wc -l
-```
-
-### Monitor resources
-```bash
-watch -n 5 pvecli cluster resources
-```
-
-### Export cluster info
-```bash
-pvecli cluster > cluster-status.txt
-```
-
-## Required Permissions
-
-- `Sys.Audit` - View cluster information
-
-## See Also
-
-- [cluster update](cluster-update.md) - Update all nodes
-- [list](list.md) - List VMs and containers
+- [ceph](ceph) - Ceph health, OSD, and pool inspection
+- [cluster update](cluster-update) - Update nodes through SSH
+- [list](list) - List VMs and containers
+- [top](top) - Real-time instance monitoring

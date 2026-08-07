@@ -15,7 +15,7 @@ pvecli info 500
 
 ## Output Formats
 
-### JSON (default)
+### JSON (`--output json` or `-o json`)
 
 ```json
 {

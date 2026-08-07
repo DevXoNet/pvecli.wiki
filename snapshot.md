@@ -207,7 +207,7 @@ Output:
 
 The command respects the configured output format setting.
 
-### JSON Format (default)
+### JSON Format (`--output json` or `-o json`)
 
 ```json
 {

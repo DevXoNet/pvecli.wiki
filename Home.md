@@ -6,6 +6,7 @@ Technical documentation for all `pvecli` commands.
 |---------|-------------|
 | [agent](agent) | Interact with QEMU Guest Agent |
 | [backup](backup) | Create and manage backups |
+| [ceph](ceph) | Inspect Ceph health, OSDs, and pools |
 | [clone](clone) | Clone VM templates (full/linked) |
 | [cluster](cluster) | Cluster operations |
 | [cluster update](cluster-update) | Update all nodes via SSH |
@@ -28,6 +29,12 @@ Technical documentation for all `pvecli` commands.
 | [template](template) | Convert VM to template |
 | [top](top) | Real-time monitoring with graphs |
 
+
+## Requirements
+
+- Go 1.26.5 or later when building from source
+- Proxmox VE cluster with API access
+- Proxmox API token with permissions appropriate for the commands used
 
 ## Authentication
 
@@ -69,10 +76,19 @@ See [config](config) for detailed multi-cluster setup.
 
 ## Output Formats
 
-- `json` - Default, machine-readable
-- `yaml` - Human-readable
-- `text` - Simple key-value pairs
-- `table` - Formatted table (use `--table` flag)
+Human-readable `text` output is the default. Use the global `--output`/`-o` flag for structured automation output:
+
+```bash
+pvecli cluster                 # human-friendly tables
+pvecli cluster -o json         # JSON for automation
+pvecli ceph status -o yaml     # YAML
+```
+
+The command-line flag overrides `output_format` from `~/.devxo/pve.yaml` for one invocation.
+
+- `text` - Default, human-friendly tables and summaries
+- `json` - Structured, machine-readable output
+- `yaml` - Structured YAML output
 
 ## Permissions
 
@@ -80,7 +96,7 @@ See [config](config) for detailed multi-cluster setup.
 |------------|--------------|
 | `VM.Audit` | list, info, status |
 | `VM.PowerMgmt` | start, stop |
-| `Sys.Audit` | cluster |
+| `Sys.Audit` | cluster and Ceph inspection |
 
 ---
 

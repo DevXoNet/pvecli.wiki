@@ -36,7 +36,7 @@ pvecli list --node node01 --running --type vm
 
 ## Output Formats
 
-### JSON (default)
+### JSON (`--output json` or `-o json`)
 
 ```json
 {
