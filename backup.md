@@ -7,17 +7,41 @@ Manage backups on PBS or NFS storage.
 ```bash
 pvecli backup list --storage <storage> [flags]
 pvecli backup delete <volid> --storage <storage>
+pvecli backup create --vmid <id> --storage <storage>
 ```
 
 ## Description
 
-The backup command provides tools to list and delete backups stored on PBS (Proxmox Backup Server) or NFS storage. Works with both VM (QEMU) and container (LXC) backups.
+The backup command lists, creates, and deletes backups stored on PBS (Proxmox Backup Server) or NFS storage. It works with both VM (QEMU) and container (LXC) backups.
 
 ## Commands
 
+### backup create
+
+Start a manual backup on a node. `--notification-mode none` turns off notification email for that run. Proxmox VE 9.3 added this mode so a manual backup does not have to send mail.
+
+```bash
+pvecli backup create --vmid 230 --storage PBS_HomeLAB --mode snapshot
+pvecli backup create --vmid 230 --storage PBS_HomeLAB --notification-mode none
+pvecli backup create --all --storage PBS_HomeLAB --node node01
+```
+
+**Flags:**
+
+| Flag | Description |
+|------|-------------|
+| `--vmid` | One guest ID, or a comma-separated list. Required unless `--all` is set |
+| `--all` | Backup every guest on the node |
+| `--storage` | Target storage |
+| `--mode` | `snapshot`, `suspend`, or `stop` |
+| `--notification-mode` | `auto`, `legacy-sendmail`, `notification-system`, or `none` |
+| `--node` | Node that runs the backup. Defaults to the first online node |
+
+The command returns the vzdump task UPID.
+
 ### backup list
 
-List all backups on specified storage. You can specify either a storage name or storage type (pbs/nfs).
+List backup archives on a storage. The query asks for `content=backup`, and disks, cloud-init images, and templates are left out. You can specify either a storage name or storage type (pbs/nfs).
 
 ```bash
 # Using storage type (auto-detects first matching storage)
@@ -59,7 +83,7 @@ pvecli backup list --storage PBS_HomeLAB --vmid 230
 
 ### backup delete
 
-Delete a backup by its volume ID. You can specify either a storage name or storage type (pbs/nfs).
+Delete one backup archive by its volume ID. The volume must appear in the backup list for that storage. A disk or any other content type is refused and left in place. You can specify either a storage name or storage type (pbs/nfs).
 
 ```bash
 # Using storage type

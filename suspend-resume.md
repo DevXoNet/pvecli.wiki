@@ -39,7 +39,10 @@ Resume a suspended VM.
 
 ```bash
 pvecli resume 230
+pvecli vm resume 230 --sync-time-on-resume
 ```
+
+`--sync-time-on-resume` overrides the guest-agent clock sync for this resume. The guest agent must be enabled in the VM configuration. See [agent](agent).
 
 **Output (JSON):**
 ```json

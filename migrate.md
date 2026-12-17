@@ -16,15 +16,19 @@ Migrates a running or stopped VM or container from one node to another within th
 
 - `--target <node>` - Target node name (required)
 - `--online` - Perform live (online) migration (default: false)
-- `--wait` - Wait for the migration task to complete (default: true)
-- `--timeout <seconds>` - Wait timeout in seconds (default: 600)
+- `--wait` - Wait for the migration task to complete (default: false)
+- `--timeout <seconds>` - Wait timeout in seconds when `--wait` is set (default: 600)
+- `--skip-config-check` - Skip the Proxmox VE 9.3 check that the target can parse the guest configuration. Settings the target does not understand can be dropped.
+- `--with-conntrack-state` - Migrate conntrack entries for a running VM. Ignored for containers.
+
+For an HA-managed guest, `ha migrate` sends the same two 9.3 options to the HA manager. See [ha](ha).
 
 ## Examples
 
 ### Offline migration
 
 ```bash
-pvecli migrate 230 --target node02
+pvecli migrate 230 --target node02 --wait
 ```
 
 **Output:**
@@ -38,7 +42,8 @@ Waiting for migration to complete...
 ### Online (live) migration
 
 ```bash
-pvecli migrate 230 --target node02 --online
+pvecli migrate 230 --target node02 --online --with-conntrack-state
+pvecli migrate 230 --target node02 --skip-config-check
 ```
 
 **Output:**

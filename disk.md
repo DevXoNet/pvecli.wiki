@@ -24,8 +24,11 @@ pvecli disk resize 230 --disk virtio0 --size 50G
 ```
 
 **Flags:**
-- `--disk` - Disk name (required, e.g., scsi0, virtio0, sata0)
+- `--disk` - Disk name (default: `scsi0`)
 - `--size` - New size (required, e.g., +10G for increase, 50G for absolute)
+- `--timeout` - Seconds to wait for the resize task (default: 300)
+
+The command waits for the Proxmox task and exits with an error when the resize fails. Container volumes use [lxc resize](lxc).
 
 **Output (JSON):**
 ```json

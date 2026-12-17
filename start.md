@@ -27,6 +27,14 @@ POST /api2/json/nodes/{node}/qemu/{vmid}/status/start
 POST /api2/json/nodes/{node}/lxc/{vmid}/status/start
 ```
 
+## Flags
+
+- `--sync-time-on-resume` - For a hibernated VM, override the guest-agent setting that synchronizes the guest clock after the RAM state is restored. Applies to QEMU VMs only.
+
+```bash
+pvecli start 230 --sync-time-on-resume
+```
+
 ## Features
 
 - Automatic node detection

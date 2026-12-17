@@ -10,6 +10,9 @@ pvecli snapshot <vmid> [--name <name>] [--description <desc>] [--no-ram]
 
 # Delete snapshot
 pvecli snapshot del <vmid> --name <name>
+
+# Roll back
+pvecli snapshot rollback <vmid> --name <name>
 ```
 
 ## Description
@@ -26,7 +29,7 @@ The snapshot command creates instant snapshots of VMs and containers. Snapshots 
 - Checks for duplicate snapshot names before creation
 - Delete snapshots by name
 - Supports both VMs (QEMU) and containers (LXC)
-- Returns task ID for monitoring progress
+- Waits until the snapshot task finishes. `--timeout` is 300 seconds
 - Respects configured output format (JSON, YAML, or Text)
 
 ## Flags
@@ -36,10 +39,23 @@ The snapshot command creates instant snapshots of VMs and containers. Snapshots 
 - `--name` - Snapshot name (auto-generated with timestamp if not specified)
 - `--description` - Snapshot description (optional)
 - `--no-ram` - Exclude RAM/VM state from snapshot (RAM included by default for QEMU VMs)
+- `--timeout` - Seconds to wait for the task (default: 300)
+
+### Rollback
+
+- `--name` - Snapshot name (required)
+- `--timeout` - Seconds to wait for the task (default: 300)
+- `--sync-time-on-resume` - For a QEMU VM, override guest clock sync after a rollback that includes RAM
+
+```bash
+pvecli snapshot rollback 230 --name before-upgrade
+pvecli snapshot rollback 230 --name before-upgrade --sync-time-on-resume
+```
 
 ### Delete Snapshot
 
 - `--name` - Snapshot name to delete (required)
+- `--timeout` - Seconds to wait for the task (default: 300)
 
 ## Examples
 
@@ -55,7 +71,8 @@ Output (JSON format):
   "description": "",
   "node": "node01",
   "snapshot": "snap_1699876800",
-  "status": "started",
+  "status": "success",
+  "message": "Snapshot 'snap_1699876800' created successfully",
   "task_id": "UPID:node01:0021725B:029669CF:6915DA60:qmsnapshot:100:root@pam!pvecli:",
   "type": "vm",
   "vmid": "100"
@@ -74,12 +91,15 @@ Output (JSON format):
   "description": "Before upgrade",
   "node": "node01",
   "snapshot": "my-snapshot",
-  "status": "started",
+  "status": "success",
+  "message": "Snapshot 'my-snapshot' created successfully",
   "task_id": "UPID:node01:0021725B:029669CF:6915DA60:qmsnapshot:100:root@pam!pvecli:",
   "type": "vm",
   "vmid": "100"
 }
 ```
+
+The command returns after the task succeeds. Text output is the message only.
 
 ### Create snapshot without RAM (disk only)
 
@@ -103,7 +123,8 @@ Output (JSON format):
 {
   "node": "node01",
   "snapshot": "my-snapshot",
-  "status": "deleted",
+  "status": "success",
+  "message": "Snapshot 'my-snapshot' deleted successfully",
   "task_id": "UPID:node01:0021725C:029669D0:6915DA61:qmdelsnapshot:100:root@pam!pvecli:",
   "type": "vm",
   "vmid": "100"
@@ -214,7 +235,8 @@ The command respects the configured output format setting.
   "description": "Before upgrade",
   "node": "node01",
   "snapshot": "my-snapshot",
-  "status": "started",
+  "status": "success",
+  "message": "Snapshot 'my-snapshot' created successfully",
   "task_id": "UPID:node01:0021725B:029669CF:6915DA60:qmsnapshot:100:root@pam!pvecli:",
   "type": "vm",
   "vmid": "100"
@@ -227,7 +249,8 @@ The command respects the configured output format setting.
 description: Before upgrade
 node: node01
 snapshot: my-snapshot
-status: started
+status: success
+message: Snapshot 'my-snapshot' created successfully
 task_id: 'UPID:node01:0021725B:029669CF:6915DA60:qmsnapshot:100:root@pam!pvecli:'
 type: vm
 vmid: "100"
@@ -237,17 +260,13 @@ vmid: "100"
 
 ```
 Snapshot 'my-snapshot' created successfully
-Task ID: UPID:node01:0021725B:029669CF:6915DA60:qmsnapshot:100:root@pam!pvecli:
-Use 'pvecli task <task_id>' to monitor progress
 ```
+
+Text mode prints that line after the task has finished. JSON and YAML also include the task id.
 
 ## Monitoring Snapshot Progress
 
-The command returns a task ID (UPID) that can be used to monitor the snapshot progress:
-
-```bash
-pvecli task <task_id>
-```
+Create, delete, and rollback wait for the task. On failure the command exits with the task error. The task id in JSON is the completed task:
 
 Or check in the Proxmox web interface:
 
@@ -269,6 +288,12 @@ POST /api2/json/nodes/{node}/lxc/{vmid}/snapshot
 ```
 DELETE /api2/json/nodes/{node}/qemu/{vmid}/snapshot/{snapname}
 DELETE /api2/json/nodes/{node}/lxc/{vmid}/snapshot/{snapname}
+```
+
+**Rollback:**
+```
+POST /api2/json/nodes/{node}/qemu/{vmid}/snapshot/{snapname}/rollback
+POST /api2/json/nodes/{node}/lxc/{vmid}/snapshot/{snapname}/rollback
 ```
 
 **List Snapshots:**

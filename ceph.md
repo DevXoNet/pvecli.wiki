@@ -9,6 +9,10 @@ pvecli ceph health
 pvecli ceph status
 pvecli ceph osd
 pvecli ceph pools
+pvecli ceph flags
+pvecli ceph flag noautoscale set
+pvecli ceph releases
+pvecli ceph restart --service osd --dry-run
 ```
 
 By default, `pvecli` tries online Proxmox nodes until it finds one with an available Ceph API. Select a node explicitly when needed:
@@ -107,6 +111,47 @@ Lists Ceph pools with:
 pvecli ceph pools
 ```
 
+### `ceph flags` and `ceph flag`
+
+Proxmox VE 9.3 exposes the Ceph global flags, including `noautoscale`. Set that flag before a Tentacle-to-Umbrella upgrade so the PG autoscaler does not split pools while mixed versions are running.
+
+```bash
+pvecli ceph flags
+pvecli ceph flag noautoscale set
+pvecli ceph flag noautoscale unset
+```
+
+`flag` accepts `set` or `unset` and calls `PUT /cluster/ceph/flags/{flag}`.
+
+### `ceph releases`
+
+Lists the Ceph releases that can be installed on a node, including Umbrella when the cluster offers it.
+
+```bash
+pvecli ceph releases
+pvecli ceph releases --node node1
+```
+
+### `ceph restart`
+
+Rolling restart. A node-scoped run restarts OSDs on `--node`. A cluster-wide run needs `--service` (`mon`, `mgr`, `mds`, or `osd`).
+
+```bash
+pvecli ceph restart --node node1 --dry-run
+pvecli ceph restart --node node1 --only-outdated
+pvecli ceph restart --node node1 --resume
+pvecli ceph restart --service mon --dry-run
+```
+
+| Flag | Description |
+|------|-------------|
+| `--service` | Cluster-wide daemon type |
+| `--only-outdated` | Restart OSDs whose running version differs from the installed binary |
+| `--dry-run` | Print the plan without restarting |
+| `--resume` | Resume an interrupted per-node OSD restart |
+
+The guided Ceph service-key rotation helper has no separate API endpoint. Rotate keys on the node with the Ceph tools.
+
 ## Flags
 
 | Flag | Description |
@@ -122,6 +167,11 @@ pvecli ceph pools
 GET /api2/json/nodes/{node}/ceph/status
 GET /api2/json/nodes/{node}/ceph/osd
 GET /api2/json/nodes/{node}/ceph/pool
+GET /api2/json/cluster/ceph/flags
+PUT /api2/json/cluster/ceph/flags/{flag}
+POST /api2/json/cluster/ceph/restart-bulk
+POST /api2/json/nodes/{node}/ceph/restart-bulk
+GET /api2/json/nodes/{node}/ceph/releases
 ```
 
 ## Required permissions

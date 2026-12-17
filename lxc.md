@@ -78,6 +78,31 @@ or
 }
 ```
 
+### lxc template
+
+Convert a container to a template. Proxmox VE 9.3 allows this for containers whose volumes are on LVM. Those templates support full clones, not linked clones.
+
+```bash
+pvecli lxc template 200
+```
+
+### lxc resize
+
+Resize a container mount point and wait until the task finishes. The command exits with an error if the resize fails.
+
+```bash
+pvecli lxc resize 200 --disk rootfs --size +5G
+pvecli lxc resize 200 --disk mp0 --size +10G --timeout 300
+```
+
+| Flag | Description |
+|------|-------------|
+| `--disk` | Mount point (default: `rootfs`) |
+| `--size` | New size, for example `+5G` |
+| `--timeout` | Seconds to wait for the task (default: 300) |
+
+Guest configuration such as `features=nesting=1,mknod=1` is set with [guest config](guest). `mknod` is no longer experimental in Proxmox VE 9.3.
+
 ## LXC Template Formats
 
 LXC templates in Proxmox are stored in compressed formats:

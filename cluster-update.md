@@ -199,7 +199,9 @@ pvecli config set output_format json
 
 ## Error Handling
 
-If a node fails, the command continues with other nodes:
+Host keys for the node addresses must already be in `known_hosts`. If SSH cannot check a node and no node has a package list, the command exits with an error instead of reporting the cluster as up to date.
+
+If a node fails during the upgrade and other nodes have updates, the command continues with those nodes:
 
 ```json
 {

@@ -213,15 +213,13 @@ Mount: /home
 
 ### agent exec
 
-⚠️ **CURRENTLY DISABLED** - This command has timing issues with fast-executing commands and is temporarily disabled.
-
-Execute a command inside the guest VM.
+Run a program inside the guest. The arguments are the program and its argv, not a shell line. Pass an absolute path. `bash -c` is the way to run a shell pipeline.
 
 ```bash
-pvecli agent exec <vmid> <command> [args...]
+pvecli agent exec <vmid> <program> [args...]
 ```
 
-⚠️ **WARNING:** This command is **disabled by default** for security reasons.
+The guest agent has to allow `guest-exec`. Some images blacklist it.
 
 #### Enable guest-exec
 
@@ -292,6 +290,15 @@ Swap:         2.0Gi          0B       2.0Gi
 - Log collection
 
 ---
+
+### agent time
+
+Read the guest clock through the QEMU guest agent. Proxmox VE 9.3 can also push the host time into the guest after resume, hibernation, snapshot, live migration, and RAM rollback when `sync-time-on-resume` is enabled.
+
+```bash
+pvecli agent time 230
+pvecli guest config 230 --set agent=enabled=1,sync-time-on-resume=1
+```
 
 ## Security Considerations
 
@@ -371,6 +378,7 @@ pvecli agent exec 100 sleep 60
 - `GET /nodes/{node}/qemu/{vmid}/agent/get-fsinfo`
 - `POST /nodes/{node}/qemu/{vmid}/agent/exec`
 - `GET /nodes/{node}/qemu/{vmid}/agent/exec-status`
+- `GET /nodes/{node}/qemu/{vmid}/agent/get-time`
 
 ---
 

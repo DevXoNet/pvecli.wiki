@@ -4,26 +4,36 @@ Technical documentation for all `pvecli` commands.
 
 | Command | Description |
 |---------|-------------|
+| [access](access) | List API tokens for a user |
 | [agent](agent) | Interact with QEMU Guest Agent |
 | [backup](backup) | Create and manage backups |
-| [ceph](ceph) | Inspect Ceph health, OSDs, and pools |
+| [ceph](ceph) | Inspect Ceph health, OSDs, pools, flags, and releases |
 | [clone](clone) | Clone VM templates (full/linked) |
-| [cluster](cluster) | Cluster operations |
+| [cluster](cluster) | Cluster overview, datacenter options, and next guest ID |
 | [cluster update](cluster-update) | Update all nodes via SSH |
 | [config](config) | Configure pvecli |
 | [console](console) | Console access (browser/terminal/VNC/SSH) |
 | [disk](disk) | Disk management operations |
+| [guest](guest) | Guest identity, restore, and configuration |
+| [ha](ha) | HA affinity rules, maintenance, and migration |
 | [info](info) | Show VM/container configuration |
 | [list](list) | List all VMs and containers |
-| [lxc](lxc) | LXC container operations and templates |
+| [lxc](lxc) | LXC templates, conversion, and resize |
 | [migrate](migrate) | Migrate VM/container to another node |
+| [node](node) | Journal, API access log, APT history, network, and firewall |
+| [notify](notify) | Notification matchers |
 | [oci](oci) | OCI image operations (Proxmox VE 9.1+) |
+| [pool](pool) | Resource pools and SDN VNet members |
 | [reboot](reboot) | Reboot a VM/container |
+| [replication](replication) | Guest storage replication jobs |
+| [san](san) | Shared SAN, multipath, and NVMe over Fabrics |
+| [sdn](sdn) | SDN zones, VRFs, and fabrics |
 | [shutdown](shutdown) | Shutdown a VM/container |
-| [snapshot](snapshot) | Create and manage snapshots |
+| [snapshot](snapshot) | Create, delete, and roll back snapshots |
 | [start](start) | Start a VM/container |
 | [status](status) | Check VM/container status |
 | [stop](stop) | Stop a VM/container |
+| [storage](storage) | Datacenter storage, including NVMe-oF and LVM snapshot chains |
 | [suspend](suspend-resume) | Suspend and resume VMs |
 | [task](task) | Monitor and manage tasks |
 | [template](template) | Convert VM to template |
@@ -32,7 +42,8 @@ Technical documentation for all `pvecli` commands.
 
 ## Requirements
 
-- Go 1.26.5 or later when building from source
+- Go 1.26.12 or later when building from source
+- Proxmox VE 9.3 for the SAN, guest-identity, HA, SDN, and node-log commands
 - Proxmox VE cluster with API access
 - Proxmox API token with permissions appropriate for the commands used
 
@@ -96,7 +107,10 @@ The command-line flag overrides `output_format` from `~/.devxo/pve.yaml` for one
 |------------|--------------|
 | `VM.Audit` | list, info, status |
 | `VM.PowerMgmt` | start, stop |
-| `Sys.Audit` | cluster and Ceph inspection |
+| `Sys.Audit` | cluster, Ceph, SAN, journal, and access-log inspection |
+| `Sys.Modify` | datacenter options, storage, network, firewall, and maintenance changes |
+| `VM.Migrate` | `migrate` and `ha migrate` |
+| `SDN.Audit` / `SDN.Allocate` | read or change SDN zones and fabrics |
 
 ---
 
