@@ -67,7 +67,32 @@ pvecli ha migrate vm:230 --target node02 --with-conntrack-state
 pvecli ha migrate 230 --target node02 --skip-config-check
 ```
 
-A direct guest migration that does not go through HA uses [migrate](migrate).
+A direct guest migration that does not go through HA uses [vm migrate](migrate). The resource ID is
+`vm:<id>`, `ct:<id>` or a plain guest ID.
+
+## Confirmation
+
+These commands ask before sending anything, because HA may move or stop guests:
+
+| Command | Question |
+|---------|----------|
+| `ha rules create` | `Create HA rule avoid-node03 (node-affinity)? HA may move guests to satisfy it.` |
+| `ha rules update` | `Change HA rule avoid-node03 (comment)? HA may move guests to satisfy it.` |
+| `ha rules delete` | `Delete HA rule avoid-node03?` |
+| `ha migrate` | `Move HA resource vm:230 to node02?` |
+| `ha maintenance <node> enable` | `Put node node01 into HA maintenance? HA guests are migrated away` |
+
+`ha maintenance <node> disable` and `ha rules list` do not ask. Without a terminal, or with
+`-o json`/`-o yaml`, the commands above refuse unless `--yes` (`-y`) is given.
+
+`ha maintenance` and `ha migrate` return when Proxmox VE has accepted the request. The HA manager
+moves the guests afterwards; follow it with `ha-manager status` on a node or in the web UI.
+
+## Required permissions
+
+- `ha rules list`: `Sys.Audit` on `/`
+- `ha rules create/update/delete`, `ha migrate`: `Sys.Console` on `/`
+- `ha maintenance`: `Sys.Modify` on `/`
 
 ## API endpoints
 
@@ -82,5 +107,6 @@ POST   /api2/json/cluster/ha/resources/{sid}/migrate
 
 ## See also
 
-- [migrate](migrate) - Guest migration outside the HA manager
+- [vm migrate](migrate) - Guest migration outside the HA manager
+- [cluster update](cluster-update) - `--maintenance` during upgrades
 - [cluster](cluster) - Cluster health

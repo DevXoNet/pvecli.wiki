@@ -1,177 +1,96 @@
-# disk
+# vm disk resize
 
-Manage VM disks.
+Grow a VM disk. Container volumes use [lxc resize](lxc).
 
 ## Usage
 
 ```bash
-pvecli disk resize <vmid> --disk <disk> --size <size>
+pvecli vm disk resize <vmid> --size <size> [--disk <disk>] [flags]
 ```
 
-## Description
+## Flags
 
-The disk command provides tools to manage VM disks. Currently supports resizing disks. Note: Disk resize is only supported for VMs, not containers.
+| Flag | Description |
+|------|-------------|
+| `--disk` | Disk to resize, e.g. `scsi0`, `virtio0`, `sata0` (default `scsi0`) |
+| `--size` | New size: `+10G` grows by 10 GiB, `50G` sets the total size (required) |
+| `--timeout` | Seconds to wait for the resize task (default 300) |
+| `-y`, `--yes` | Do not ask for confirmation |
 
-## Commands
+## Confirmation
 
-### disk resize
+A disk cannot be shrunk again, so the command asks first:
 
-Resize a VM disk. Can only increase size, not decrease.
-
-```bash
-pvecli disk resize 230 --disk scsi0 --size +10G
-pvecli disk resize 230 --disk virtio0 --size 50G
+```
+[env prod @ pve1.example.com] Resize disk scsi0 of VM 230 on node04 to +10G (a disk cannot be shrunk again)? [y/N]
 ```
 
-**Flags:**
-- `--disk` - Disk name (default: `scsi0`)
-- `--size` - New size (required, e.g., +10G for increase, 50G for absolute)
-- `--timeout` - Seconds to wait for the resize task (default: 300)
-
-The command waits for the Proxmox task and exits with an error when the resize fails. Container volumes use [lxc resize](lxc).
-
-**Output (JSON):**
-```json
-{
-  "vmid": "230",
-  "node": "node04",
-  "disk": "scsi0",
-  "size": "+10G",
-  "action": "resize",
-  "status": "success"
-}
-```
-
-## Disk Names
-
-Common disk names:
-- `scsi0`, `scsi1`, `scsi2`, ... - SCSI disks
-- `virtio0`, `virtio1`, `virtio2`, ... - VirtIO disks
-- `sata0`, `sata1`, `sata2`, ... - SATA disks
-- `ide0`, `ide1`, `ide2`, `ide3` - IDE disks
-
-## Size Format
-
-Size can be specified in two ways:
-
-### Relative (increase)
-```bash
-+10G   # Increase by 10 GB
-+5T    # Increase by 5 TB
-+512M  # Increase by 512 MB
-```
-
-### Absolute (set to specific size)
-```bash
-50G    # Set to 50 GB total
-1T     # Set to 1 TB total
-```
-
-Units:
-- `K` or `KB` - Kilobytes
-- `M` or `MB` - Megabytes
-- `G` or `GB` - Gigabytes
-- `T` or `TB` - Terabytes
+Without a terminal, or with `-o json`/`-o yaml`, it refuses unless `--yes` is given.
 
 ## Examples
 
-### Increase disk by 10GB
-
 ```bash
-pvecli disk resize 230 --disk scsi0 --size +10G
+pvecli vm disk resize 230 --size +10G                 # scsi0, grow by 10 GiB
+pvecli vm disk resize 230 --disk virtio0 --size 100G  # set to 100 GiB
+pvecli -o json vm disk resize 230 --disk scsi1 --size +20G --yes
 ```
 
-### Set disk to 100GB total
+Text output:
 
-```bash
-pvecli disk resize 230 --disk virtio0 --size 100G
-```
-
-### Resize multiple disks
-
-```bash
-pvecli disk resize 230 --disk scsi0 --size +10G
-pvecli disk resize 230 --disk scsi1 --size +20G
-```
-
-## Output Formats
-
-### JSON Format
-```json
-{
-  "vmid": "230",
-  "node": "node04",
-  "disk": "scsi0",
-  "size": "+10G",
-  "action": "resize",
-  "status": "success"
-}
-```
-
-### YAML Format
-```yaml
-vmid: "230"
-node: node04
-disk: scsi0
-size: +10G
-action: resize
-status: success
-```
-
-### Text Format
 ```
 Disk scsi0 on VM 230 resized to +10G
 ```
 
-## Important Notes
+JSON output:
 
-1. **Cannot decrease size** - Disk resize only supports increasing size
-2. **VM only** - Containers (LXC) do not support disk resize via this method
-3. **Guest OS** - After resize, you may need to resize the partition/filesystem inside the guest OS
-4. **Online resize** - Some guest OSes support online resize, others require reboot
-
-## Guest OS Steps
-
-After resizing the disk, you typically need to:
-
-### Linux
-```bash
-# Rescan disk
-echo 1 > /sys/class/block/sda/device/rescan
-
-# Resize partition (if using partitions)
-growpart /dev/sda 1
-
-# Resize filesystem
-resize2fs /dev/sda1  # ext4
-xfs_growfs /         # xfs
+```json
+{
+  "action": "resize",
+  "disk": "scsi0",
+  "message": "Disk scsi0 on VM 230 resized to +10G",
+  "node": "node04",
+  "size": "+10G",
+  "status": "success",
+  "task_id": "UPID:node04:..."
+}
 ```
 
-### Windows
-1. Open Disk Management
-2. Right-click the volume
-3. Select "Extend Volume"
-4. Follow the wizard
+The command waits for the Proxmox task. A failed resize is an error with the reason from the task log.
 
-## Use Cases
+## Size format
 
-1. **Running out of space** - Increase disk when VM needs more storage
-2. **Database growth** - Expand database volumes
-3. **Log files** - Increase space for growing log files
-4. **Application data** - Expand application storage
+A number with an optional unit `K`, `M`, `G` or `T` (powers of 1024), as Proxmox VE accepts it:
+`+512M`, `+10G`, `50G`, `1T`. A leading `+` adds to the current size. Without it, the value is the
+new total size, which must be larger than the current one.
+
+## After resizing
+
+The guest OS sees a larger disk but its partitions and file systems are unchanged. Inside a Linux guest, for example:
+
+```bash
+growpart /dev/sda 1        # grow partition 1
+resize2fs /dev/sda1        # ext4
+xfs_growfs /               # xfs
+```
+
+On Windows, use Disk Management → Extend Volume.
 
 ## Limitations
 
-- Cannot shrink disks
-- Only works for VMs, not containers
-- Requires sufficient space on underlying storage
-- May require guest OS actions to use new space
+- Disks can only grow.
+- VMs only; for containers use `lxc resize`.
+- The storage must have enough free space.
 
 ## API Endpoints
 
-- `PUT /nodes/{node}/qemu/{vmid}/resize` - Resize VM disk
+- `PUT /nodes/{node}/qemu/{vmid}/resize`
+- `GET /nodes/{node}/tasks/{upid}/status`
+
+## Required Permissions
+
+- `VM.Config.Disk` on the VM
 
 ## See Also
 
-- [info](info.md) - View VM disk configuration
-- [status](status.md) - Check VM status
+- [lxc](lxc) - `lxc resize`
+- [info](info) - disk configuration

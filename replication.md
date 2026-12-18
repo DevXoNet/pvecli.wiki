@@ -41,6 +41,15 @@ pvecli replication delete 230-0
 
 `delete` marks the job for removal. It does not wait for the cleanup task.
 
+## Confirmation
+
+`create` does not ask. `update` and `delete` ask first:
+
+- `Change replication job 230-0 (disable)?`
+- `Remove replication job 230-0 (its replicated volumes are deleted on the target)?`
+
+Without a terminal, or with `-o json`/`-o yaml`, they refuse unless `--yes` (`-y`) is given.
+
 ## API endpoints
 
 ```text
@@ -50,7 +59,11 @@ PUT    /api2/json/cluster/replication/{id}
 DELETE /api2/json/cluster/replication/{id}
 ```
 
+## Required permissions
+
+- `create`/`update`/`delete`: `VM.Replicate` on the guest
+
 ## See also
 
-- [migrate](migrate) - Move a guest to another node
+- [vm migrate](migrate) - Move a guest to another node
 - [snapshot](snapshot) - Local snapshots

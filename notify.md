@@ -50,6 +50,13 @@ pvecli notify matchers delete ceph-errors
 | `--disable` | Disable the matcher |
 | `--invert-match` | Invert the whole matcher |
 
+## Confirmation
+
+`create` does not ask. `update` and `delete` ask first, because alerts may stop reaching their
+target: `Change notification matcher ceph-errors (disable)? Alerts may stop reaching their target.` and
+`Delete notification matcher ceph-errors?`. Without a terminal, or with `-o json`/`-o yaml`, they
+refuse unless `--yes` (`-y`) is given.
+
 ## API endpoints
 
 ```text
@@ -58,6 +65,10 @@ POST   /api2/json/cluster/notifications/matchers
 PUT    /api2/json/cluster/notifications/matchers/{name}
 DELETE /api2/json/cluster/notifications/matchers/{name}
 ```
+
+## Required permissions
+
+- `create`/`update`/`delete`: `Mapping.Modify` on `/mapping/notifications`
 
 ## See also
 

@@ -1,94 +1,56 @@
 # reboot
 
-Reboot a VM or container.
+Reboot a running VM or container: the guest OS is shut down cleanly and started again.
 
 ## Usage
 
 ```bash
-pvecli reboot <vmid>
+pvecli reboot <vmid/ctid> [flags]
 ```
 
-## Description
+## Flags
 
-Reboots a running VM or container. The command automatically detects which node the instance is running on.
+| Flag | Description |
+|------|-------------|
+| `--timeout` | Seconds to wait until the guest is running again (default 300) |
+| `--no-wait` | Return as soon as the task is queued, without checking its result |
+| `-y`, `--yes` | Do not ask for confirmation |
+
+## Confirmation
+
+```
+[env prod @ pve1.example.com] Reboot qemu 230 on node04? [y/N]
+```
+
+Without a terminal, or with `-o json`/`-o yaml`, the command refuses unless `--yes` is given.
 
 ## Examples
 
-### Reboot a VM
-
 ```bash
 pvecli reboot 230
+pvecli -o json reboot 100 --yes
 ```
 
-**Output (JSON):**
-```json
-{
-  "vmid": "230",
-  "node": "node04",
-  "type": "vm",
-  "action": "reboot",
-  "status": "success"
-}
-```
+## Output
 
-### Reboot a container
-
-```bash
-pvecli reboot 100
-```
-
-**Output (JSON):**
-```json
-{
-  "vmid": "100",
-  "node": "node01",
-  "type": "ct",
-  "action": "reboot",
-  "status": "success"
-}
-```
-
-## Output Formats
-
-### JSON Format
-```json
-{
-  "vmid": "230",
-  "node": "node04",
-  "type": "vm",
-  "action": "reboot",
-  "status": "success"
-}
-```
-
-### YAML Format
-```yaml
-vmid: "230"
-node: node04
-type: vm
-action: reboot
-status: success
-```
-
-### Text Format
 ```
 Instance 230 rebooted successfully
 ```
 
-## Behavior
+JSON: `{"vmid": "230", "node": "node04", "type": "qemu", "action": "reboot", "message": "...", "status": "success"}`.
 
-- Sends a reboot signal to the guest OS
-- Works for both VMs (QEMU) and containers (LXC)
-- Requires guest to be running
-- Node is automatically detected
+The command waits for the reboot task and then until the guest is running again. If it does not come
+back in time: `instance 230 shut down for the reboot but is not running again after 5m0s`.
 
 ## API Endpoints
 
-- `POST /nodes/{node}/qemu/{vmid}/status/reboot` - Reboot VM
-- `POST /nodes/{node}/lxc/{vmid}/status/reboot` - Reboot container
+- `POST /nodes/{node}/{qemu|lxc}/{vmid}/status/reboot`
+- `GET /nodes/{node}/tasks/{upid}/status`, `GET /nodes/{node}/{qemu|lxc}/{vmid}/status/current`
+
+## Required Permissions
+
+- `VM.PowerMgmt`
 
 ## See Also
 
-- [shutdown](shutdown.md) - Graceful shutdown
-- [start](start.md) - Start instance
-- [stop](stop.md) - Stop instance
+- [shutdown](shutdown), [start](start), [stop](stop)

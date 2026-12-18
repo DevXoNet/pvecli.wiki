@@ -1,363 +1,118 @@
 # snapshot
 
-Create and manage snapshots of VMs and containers.
+Create, list, delete and roll back snapshots of VMs and containers. The node is found automatically.
 
 ## Usage
 
 ```bash
-# Create snapshot
-pvecli snapshot <vmid> [--name <name>] [--description <desc>] [--no-ram]
-
-# Delete snapshot
-pvecli snapshot del <vmid> --name <name>
-
-# Roll back
-pvecli snapshot rollback <vmid> --name <name>
+pvecli snapshot <vmid> --name <name> [--description <text>] [--no-ram] [--timeout <s>]
+pvecli snapshot list <vmid>
+pvecli snapshot del <vmid> --name <name> [-y]
+pvecli snapshot rollback <vmid> --name <name> [--sync-time-on-resume] [-y]
 ```
 
-## Description
+Snapshots live on the guest's own storage. They are for quick rollbacks, not a replacement for
+[backups](backup).
 
-The snapshot command creates instant snapshots of VMs and containers. Snapshots capture the current state and can be used to quickly restore to a previous point in time.
+## Create
 
-**Note:** This is different from backups. Snapshots are stored on the same storage as the VM/container and are meant for quick rollbacks, not long-term backup storage.
+| Flag | Description |
+|------|-------------|
+| `--name` | Snapshot name (required) |
+| `--description` | Description |
+| `--no-ram` | Do not include the RAM state. Required when the guest is stopped |
+| `--timeout` | Seconds to wait for the task (default 300) |
 
-## Features
+For a running VM, the RAM state is included by default (`vmstate=1`), so a rollback continues the VM
+where it was. Containers have no RAM state. Creating a snapshot only adds data and does not ask
+for confirmation.
 
-- Creates instant snapshots of VMs and containers
-- Includes RAM state by default for QEMU VMs (live snapshots)
-- Automatic snapshot name generation if not specified
-- Checks for duplicate snapshot names before creation
-- Delete snapshots by name
-- Supports both VMs (QEMU) and containers (LXC)
-- Waits until the snapshot task finishes. `--timeout` is 300 seconds
-- Respects configured output format (JSON, YAML, or Text)
+```bash
+pvecli snapshot 230 --name before-upgrade --description "Before kernel upgrade"
+pvecli snapshot 114 --name disk-only --no-ram
+pvecli -o json snapshot 230 --name pre-deploy
+```
 
-## Flags
+Text output: `Snapshot 'before-upgrade' created successfully`. JSON:
 
-### Create Snapshot
+```json
+{
+  "description": "Before kernel upgrade",
+  "message": "Snapshot 'before-upgrade' created successfully",
+  "node": "node04",
+  "snapshot": "before-upgrade",
+  "status": "success",
+  "task_id": "UPID:node04:...:qmsnapshot:230:...",
+  "type": "qemu",
+  "vmid": "230"
+}
+```
 
-- `--name` - Snapshot name (auto-generated with timestamp if not specified)
-- `--description` - Snapshot description (optional)
-- `--no-ram` - Exclude RAM/VM state from snapshot (RAM included by default for QEMU VMs)
-- `--timeout` - Seconds to wait for the task (default: 300)
+## List
 
-### Rollback
+```bash
+pvecli snapshot list 230
+pvecli -o json snapshot list 230
+```
 
-- `--name` - Snapshot name (required)
-- `--timeout` - Seconds to wait for the task (default: 300)
-- `--sync-time-on-resume` - For a QEMU VM, override guest clock sync after a rollback that includes RAM
+The output has one row per snapshot, oldest first, with `name`, `parent`, `description`, `created`
+(RFC 3339), `snaptime` and `vmstate` (RAM state included). The `current` pseudo-entry is not shown.
+
+## Delete
+
+```bash
+pvecli snapshot del 230 --name before-upgrade
+pvecli -o json snapshot del 230 --name before-upgrade --yes
+```
+
+It asks first: `[env prod @ pve1.example.com] Delete snapshot "before-upgrade" of guest 230? [y/N]`.
+Text output: `Snapshot 'before-upgrade' deleted successfully`.
+
+## Roll back
 
 ```bash
 pvecli snapshot rollback 230 --name before-upgrade
 pvecli snapshot rollback 230 --name before-upgrade --sync-time-on-resume
 ```
 
-### Delete Snapshot
+All changes made since the snapshot are lost, so it asks first:
+`Roll guest 230 back to snapshot "before-upgrade"? Changes made since the snapshot are lost`.
+`--sync-time-on-resume` overrides the guest-agent clock sync after a rollback that includes RAM.
+Text output: `Guest 230 rolled back to snapshot 'before-upgrade'`.
 
-- `--name` - Snapshot name to delete (required)
-- `--timeout` - Seconds to wait for the task (default: 300)
+## Confirmation and automation
 
-## Examples
+`snapshot del` and `snapshot rollback` refuse without a terminal, or with `-o json`/`-o yaml`, unless
+`--yes` is given. They send nothing in that case.
 
-### Create snapshot with auto-generated name
+All commands wait for the Proxmox task. A failed task is an error with the reason from the task log
+(exit status 1), for example `snapshot pre-deploy failed: ...`. If the task is still running when
+`--timeout` expires, the message names the task id to follow with `pvecli task wait <upid>`.
 
-```bash
-pvecli snapshot 100
-```
+## Errors
 
-Output (JSON format):
-```json
-{
-  "description": "",
-  "node": "node01",
-  "snapshot": "snap_1699876800",
-  "status": "success",
-  "message": "Snapshot 'snap_1699876800' created successfully",
-  "task_id": "UPID:node01:0021725B:029669CF:6915DA60:qmsnapshot:100:root@pam!pvecli:",
-  "type": "vm",
-  "vmid": "100"
-}
-```
+| Message | Meaning |
+|---------|---------|
+| `required flag(s) "name" not set` | `--name` is missing |
+| `snapshot <name> failed: ...` | The task failed, e.g. the name exists already, or RAM state for a stopped guest (use `--no-ram`) |
+| `snapshot <name> delete failed: ...` | E.g. the snapshot does not exist |
+| `not confirmed: ...` | No terminal and no `--yes` |
 
-### Create snapshot with custom name and description
+In `-o json` mode errors are printed as `{"error": "..."}`.
 
-```bash
-pvecli snapshot 100 --name my-snapshot --description "Before upgrade"
-```
+## API Endpoints
 
-Output (JSON format):
-```json
-{
-  "description": "Before upgrade",
-  "node": "node01",
-  "snapshot": "my-snapshot",
-  "status": "success",
-  "message": "Snapshot 'my-snapshot' created successfully",
-  "task_id": "UPID:node01:0021725B:029669CF:6915DA60:qmsnapshot:100:root@pam!pvecli:",
-  "type": "vm",
-  "vmid": "100"
-}
-```
+- `GET|POST /nodes/{node}/{qemu|lxc}/{vmid}/snapshot`
+- `DELETE /nodes/{node}/{qemu|lxc}/{vmid}/snapshot/{snapname}`
+- `POST /nodes/{node}/{qemu|lxc}/{vmid}/snapshot/{snapname}/rollback`
+- `GET /nodes/{node}/tasks/{upid}/status`
 
-The command returns after the task succeeds. Text output is the message only.
+## Required Permissions
 
-### Create snapshot without RAM (disk only)
-
-```bash
-pvecli snapshot 100 --name disk-only --no-ram
-```
-
-This creates a snapshot of the disk only, without including the VM's RAM state. Useful for:
-- Smaller snapshot size
-- Snapshots of stopped VMs
-- LXC containers (which don't support RAM snapshots)
-
-### Delete snapshot
-
-```bash
-pvecli snapshot del 100 --name my-snapshot
-```
-
-Output (JSON format):
-```json
-{
-  "node": "node01",
-  "snapshot": "my-snapshot",
-  "status": "success",
-  "message": "Snapshot 'my-snapshot' deleted successfully",
-  "task_id": "UPID:node01:0021725C:029669D0:6915DA61:qmdelsnapshot:100:root@pam!pvecli:",
-  "type": "vm",
-  "vmid": "100"
-}
-```
-
-## How It Works
-
-### 1. Instance Location
-
-The command automatically locates which node the VM/container is running on by querying the Proxmox API.
-
-### 2. Duplicate Name Check
-
-Before creating a snapshot, the command checks if a snapshot with the same name already exists. If it does, an error is returned:
-
-```json
-{
-  "error": "snapshot name 'my-snapshot' already exists",
-  "status": "failed",
-  "vmid": "100"
-}
-```
-
-### 3. Snapshot Creation
-
-The snapshot is created using the Proxmox snapshot API:
-
-- **QEMU VMs**: `POST /nodes/{node}/qemu/{vmid}/snapshot`
-- **LXC Containers**: `POST /nodes/{node}/lxc/{vmid}/snapshot`
-
-### 4. RAM State (QEMU VMs only)
-
-By default, QEMU VM snapshots include the RAM state (`vmstate=1`). This creates a "live snapshot" that captures:
-- Disk state
-- RAM contents
-- Running processes
-
-When restored, the VM continues from the exact point where the snapshot was taken.
-
-**LXC containers** do not support RAM snapshots - they only snapshot the filesystem.
-
-### 5. Auto-Generated Names
-
-If no `--name` is provided, a snapshot name is automatically generated using the current Unix timestamp:
-
-```
-snap_1699876800
-```
-
-## Error Handling
-
-### Duplicate snapshot name
-
-```bash
-pvecli snapshot 100 --name my-snapshot
-# Run again with same name
-pvecli snapshot 100 --name my-snapshot
-```
-
-Output:
-```json
-{
-  "error": "snapshot name 'my-snapshot' already exists",
-  "status": "failed",
-  "vmid": "100"
-}
-```
-
-### Delete without name
-
-```bash
-pvecli snapshot del 100
-```
-
-Output:
-```json
-{
-  "error": "--name flag is required",
-  "status": "failed",
-  "vmid": "100"
-}
-```
-
-### Snapshot not found
-
-```bash
-pvecli snapshot del 100 --name nonexistent
-```
-
-Output:
-```json
-{
-  "error": "snapshot 'nonexistent' not found",
-  "status": "failed",
-  "vmid": "100"
-}
-```
-
-## Output Formats
-
-The command respects the configured output format setting.
-
-### JSON Format (`--output json` or `-o json`)
-
-```json
-{
-  "description": "Before upgrade",
-  "node": "node01",
-  "snapshot": "my-snapshot",
-  "status": "success",
-  "message": "Snapshot 'my-snapshot' created successfully",
-  "task_id": "UPID:node01:0021725B:029669CF:6915DA60:qmsnapshot:100:root@pam!pvecli:",
-  "type": "vm",
-  "vmid": "100"
-}
-```
-
-### YAML Format
-
-```yaml
-description: Before upgrade
-node: node01
-snapshot: my-snapshot
-status: success
-message: Snapshot 'my-snapshot' created successfully
-task_id: 'UPID:node01:0021725B:029669CF:6915DA60:qmsnapshot:100:root@pam!pvecli:'
-type: vm
-vmid: "100"
-```
-
-### Text Format
-
-```
-Snapshot 'my-snapshot' created successfully
-```
-
-Text mode prints that line after the task has finished. JSON and YAML also include the task id.
-
-## Monitoring Snapshot Progress
-
-Create, delete, and rollback wait for the task. On failure the command exits with the task error. The task id in JSON is the completed task:
-
-Or check in the Proxmox web interface:
-
-```
-Datacenter > Tasks
-```
-
-## Technical Details
-
-### API Endpoints
-
-**Create Snapshot:**
-```
-POST /api2/json/nodes/{node}/qemu/{vmid}/snapshot
-POST /api2/json/nodes/{node}/lxc/{vmid}/snapshot
-```
-
-**Delete Snapshot:**
-```
-DELETE /api2/json/nodes/{node}/qemu/{vmid}/snapshot/{snapname}
-DELETE /api2/json/nodes/{node}/lxc/{vmid}/snapshot/{snapname}
-```
-
-**Rollback:**
-```
-POST /api2/json/nodes/{node}/qemu/{vmid}/snapshot/{snapname}/rollback
-POST /api2/json/nodes/{node}/lxc/{vmid}/snapshot/{snapname}/rollback
-```
-
-**List Snapshots:**
-```
-GET /api2/json/nodes/{node}/qemu/{vmid}/snapshot
-GET /api2/json/nodes/{node}/lxc/{vmid}/snapshot
-```
-
-### Parameters
-
-- `snapname` - Snapshot name
-- `description` - Optional description
-- `vmstate` - Include RAM state (1 or 0, QEMU VMs only)
-
-### Snapshot Types
-
-1. **Live Snapshot (QEMU VMs with RAM)**
-   - Includes disk + RAM state
-   - VM can be restored to exact running state
-   - Larger snapshot size
-   - Default behavior
-
-2. **Disk Snapshot (--no-ram or LXC)**
-   - Includes disk state only
-   - VM must be restarted after restore
-   - Smaller snapshot size
-   - Only option for LXC containers
-
-## Best Practices
-
-1. **Use descriptive names** - Name snapshots clearly (e.g., "before-kernel-upgrade")
-2. **Add descriptions** - Document why the snapshot was created
-3. **Clean up old snapshots** - Delete snapshots after they're no longer needed
-4. **Don't rely on snapshots for backups** - Use proper backups for long-term storage
-5. **Monitor snapshot tasks** - Check task completion before making changes
-6. **Limit snapshot count** - Too many snapshots can impact performance
-7. **Use --no-ram for disk-only** - When RAM state is not needed
-
-## Limitations
-
-- Snapshots are stored on the same storage as the VM/container
-- Not suitable for long-term backup storage
-- LXC containers do not support RAM snapshots
-- Snapshot names must be unique per VM/container
-- Does not wait for snapshot completion (returns immediately with task ID)
-- Cannot snapshot running VMs with certain configurations (e.g., raw disks)
-
-## Snapshots vs Backups
-
-| Feature | Snapshots | Backups |
-|---------|-----------|----------|
-| Storage | Same as VM | Separate storage (PBS/NFS) |
-| Speed | Very fast | Slower |
-| Use case | Quick rollback | Long-term storage |
-| Impact on source | Uses source storage | Independent |
-| Recommended for | Testing, upgrades | Disaster recovery |
-
-## Related Commands
-
-- `pvecli list` - List all VMs and containers
-- `pvecli status <vmid>` - Check VM/CT status
-- `pvecli task <task_id>` - Monitor task progress
+- `VM.Snapshot` on the guest; for rollback `VM.Snapshot` or `VM.Snapshot.Rollback`
 
 ## See Also
 
-- [Proxmox VE Snapshots Documentation](https://pve.proxmox.com/wiki/Snapshots)
-- [Proxmox VE Backup and Restore](https://pve.proxmox.com/wiki/Backup_and_Restore)
+- [backup](backup) - long-term copies
+- [task](task) - `task wait`, `task log`
+- [Proxmox VE: Snapshots](https://pve.proxmox.com/wiki/Live_Snapshots)

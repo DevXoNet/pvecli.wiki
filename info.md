@@ -1,99 +1,71 @@
 # info
 
-Display detailed configuration and status information for a specific VM or container.
+Show the configuration of a VM or container. The node is found automatically.
 
 ## Usage
 
 ```bash
-# Show VM/container information
-pvecli info <vmid>
-
-# Examples
-pvecli info 230
-pvecli info 500
+pvecli info <vmid/ctid>
 ```
 
-## Output Formats
+The result is the guest configuration as Proxmox VE returns it (`GET .../config`): the same keys as in
+`qm config` / `pct config`, for example `name`, `memory`, `cores`, `sockets`, `scsi0`, `net0`,
+`agent`, `template`, `digest`. Runtime values such as the state or uptime are not part of the
+configuration; use [status](status) or [list](list) for those.
 
-### JSON (`--output json` or `-o json`)
+## Output
+
+Text (`key: value`, sorted):
+
+```
+agent: 1,fstrim_cloned_disks=1
+boot: order=scsi0;net0
+cores: 2
+digest: 3f6a...
+memory: 4096
+name: k8s-master
+net0: virtio=BC:24:11:00:00:01,bridge=vmbr0
+scsi0: local-lvm:vm-230-disk-0,size=32G
+...
+```
+
+JSON:
+
+```bash
+pvecli -o json info 230
+```
 
 ```json
 {
-  "vmid": 230,
+  "agent": "1,fstrim_cloned_disks=1",
+  "cores": 2,
+  "memory": 4096,
   "name": "k8s-master",
-  "status": "running",
-  "node": "node04",
-  "type": "vm",
-  "cpus": 2,
-  "memory": 4294967296,
-  "maxdisk": 34359738368,
-  "uptime": 86400,
-  "template": false,
-  "agent": "1,fstrim_cloned_disks=1"
+  "scsi0": "local-lvm:vm-230-disk-0,size=32G"
 }
 ```
 
-### Table
-
-```
-╔════════════════════════════════════════╗
-║         VM/Container Information        ║
-╚════════════════════════════════════════╝
-
-VMID:     230
-Name:     k8s-master
-Status:   running
-Node:     node04
-Type:     vm
-CPUs:     2
-Memory:   4.0 GB
-Disk:     32 GB
-Uptime:   1d 0h 0m
-Template: false
-Agent:    enabled
-```
-
-Also supports `yaml` and `text` formats via config file.
-
-## API Endpoints
-
-```
-GET /api2/json/nodes/{node}/qemu/{vmid}/status/current
-GET /api2/json/nodes/{node}/qemu/{vmid}/config
-GET /api2/json/nodes/{node}/lxc/{vmid}/status/current
-GET /api2/json/nodes/{node}/lxc/{vmid}/config
-```
-
-## Features
-
-- Automatic node detection
-- Shows current status and configuration
-- Displays uptime in human-readable format
-- Shows Guest Agent status
-- Works with both VMs and containers
+`memory` is in MiB, as in the Proxmox VE configuration. `template` is present (`1`) only for templates.
 
 ## Examples
 
-### Get VM information as JSON
 ```bash
-pvecli info 230 | jq '.memory'
+pvecli -o json info 230 | jq '.memory'
+pvecli -o json info 230 | jq -r '.template // 0'     # 1 for a template
+pvecli -o json info 200 | jq -r '.hostname'          # container
 ```
 
-### Check if VM is a template
-```bash
-pvecli info 230 | jq '.template'
-```
+## API Endpoints
 
-### Get uptime
-```bash
-pvecli info 230 | jq '.uptime'
-```
+- `GET /nodes`, `GET /nodes/{node}/{qemu|lxc}` (to find the node), then
+- `GET /nodes/{node}/{qemu|lxc}/{vmid}/config`
 
 ## Required Permissions
 
-- `VM.Audit` - View VM/container information
+- `VM.Audit`
 
 ## See Also
 
-- [list](list.md) - List all VMs and containers
-- [status](status.md) - Quick status check
+- [status](status) - state
+- [guest](guest) - `guest identity`, `guest config`
+- [list](list)

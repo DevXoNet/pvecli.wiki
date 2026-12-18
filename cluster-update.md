@@ -1,233 +1,154 @@
 # cluster update
 
-Update all nodes in the Proxmox cluster via SSH (apt update && apt upgrade -y).
+Upgrade the packages of all cluster nodes over SSH, one node at a time.
 
 ## Usage
 
 ```bash
-# Check for updates (shows what will be updated)
-pvecli cluster update
-
-# Auto-approve and apply updates
-pvecli cluster update --yes
-pvecli cluster update -y
-
-# With custom SSH settings
-pvecli cluster update --ssh-user admin --ssh-key ~/.ssh/custom_key --ssh-port 2222
+pvecli cluster update [--yes] [--maintenance] [--accept-new-host-keys] \
+  [--ssh-user <user>] [--ssh-key <path>] [--ssh-port <port>]
 ```
 
-## Features
+## Flags
 
-- Automatic node IP detection from Proxmox API
-- SSH-based updates (no API limitations)
-- Shows available updates before applying
-- Interactive confirmation prompt
-- Auto-approve mode with `--yes` flag
-- Configurable SSH user, key, and port
-- Error handling - continues if one node fails
-- Summary report in JSON/YAML/Text format
-- Respects output format from config
+| Flag | Description |
+|------|-------------|
+| `-y`, `--yes` | Apply without asking |
+| `--maintenance` | Put each node into HA maintenance mode while it is upgraded |
+| `--accept-new-host-keys` | Record the SSH host key of nodes missing from `~/.ssh/known_hosts` (trust on first use). A changed key is still refused |
+| `--ssh-user` | SSH user (default: `ssh_user` from the config, else `root`) |
+| `--ssh-key` | Private key (default: `ssh_key_path`, else the first of `~/.ssh/id_rsa`, `id_ed25519`, `id_ecdsa`) |
+| `--ssh-port` | SSH port (default: `ssh_port`, else 22) |
 
-## Parameters
+Authentication uses the key file and, when `SSH_AUTH_SOCK` is set, the keys in ssh-agent (load a
+passphrase-protected key with `ssh-add`).
 
-| Flag | Type | Description |
-|------|------|-------------|
-| `-y, --yes` | bool | Auto-approve updates without confirmation |
-| `--ssh-user` | string | SSH user (default: root or from config) |
-| `--ssh-key` | string | SSH private key path (default: ~/.ssh/id_rsa or from config) |
-| `--ssh-port` | int | SSH port (default: 22 or from config) |
+## What it does
 
-## How It Works
+1. Reads the nodes and their IPs from the API (`GET /nodes`, `GET /cluster/status`).
+2. Connects to every node over SSH. Host keys are checked strictly (see below).
+3. Runs `apt update -qq` and `apt list --upgradable` on **every node, before the confirmation**.
+   `apt update` refreshes the package lists and installs nothing. With `--accept-new-host-keys`, new
+   host keys are recorded at this step too.
+4. Shows what would be upgraded.
+5. Asks `[env prod @ pve1.example.com] Apply the updates on node1, node2 (one node at a time)? [y/N]`,
+   unless `--yes`. Nodes that could not be checked are named too
+   (`node3 could not be checked and will NOT be updated.`): they are left alone. Without a
+   terminal, or with `-o json`/`-o yaml`, it refuses unless `--yes` is given. Answering "no" prints
+   `Update cancelled.` and exits 0.
+6. Upgrades the nodes **one at a time, in node-name order**, with
+   `DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold dist-upgrade`
+   (the `apt full-upgrade` that Proxmox VE documents; existing config files are kept).
+   It **stops at the first failure**. The remaining nodes are reported as `skipped`.
 
-### Process Flow
+Nodes are not rebooted. Reboot them yourself when a new kernel was installed, one at a time.
 
-1. Get all nodes in cluster via `/api2/json/nodes`
-2. Get node IPs from `/cluster/status`
-3. For each node via SSH:
-   - Run `apt update -qq`
-   - Run `apt list --upgradable` to check available updates
-   - Display update summary
-4. Ask for confirmation (unless `--yes` is used)
-5. Apply updates with `apt upgrade -y`
-6. Display final summary
+### `--maintenance`
 
-### SSH Connection
+Before upgrading a node, pvecli runs `ha-manager crm-command node-maintenance enable <node>` on it and
+waits up to 15 minutes until `ha-manager status` lists no HA service on that node that still has to
+move. Services that are `stopped`, `disabled` or `ignored` are not moved by maintenance mode (they
+stay on the node, as on Proxmox VE 9.3.1), so they are not waited for. After the upgrade it disables
+maintenance mode again.
 
-- Uses native SSH client for better terminal handling
-- Supports SSH key authentication
-- Configurable user, key path, and port
-- Settings can be stored in config file
+- If the status output has no `quorum` line, pvecli does not guess and stops with
+  `unexpected ha-manager status output on <node>`.
+- If maintenance mode cannot be enabled, or the upgrade fails, pvecli tries to disable it again. If
+  that fails too, the error says so:
+  `... stays in HA maintenance mode, disable it with: pvecli ha maintenance <node> disable`.
+- Only HA-managed guests are moved. Other guests on the node keep running during the upgrade.
+
+The output format of `ha-manager status` was checked on a Proxmox VE 9.3.1 cluster
+(`service vm:210 (node1, stopped)`). Watch the first node when you use `--maintenance` for the first time.
+
+## SSH host keys
+
+Host keys are checked against `~/.ssh/known_hosts`:
+
+- A node that is **not in** known_hosts is refused before anything runs on it. The error shows the
+  fingerprint the node presented and how to add it.
+- A node whose key has **changed** is always refused, even with `--accept-new-host-keys`. The error
+  shows both fingerprints and the file and line of the known entry.
+- pvecli asks a node only for the key types that known_hosts holds for it, so one verified key type
+  (e.g. ed25519) per node is enough. RSA keys are used with SHA-2 signatures only.
+- Trust on first use: `--accept-new-host-keys` for one run, or `ssh_host_key_policy: accept-new` in
+  the environment ([config](config)).
+
+The CLI connects to the node IPs from `/cluster/status`, so known_hosts needs entries for those IPs.
+The safe way to add them is in [Home → SSH host keys](Home#ssh-host-keys).
+
+Authorize your key on each node once, for example:
+
+```bash
+ssh-copy-id -i ~/.ssh/id_ed25519.pub root@192.0.2.11
+```
 
 ## Examples
 
-### Check for Updates
-
 ```bash
-pvecli cluster update
+pvecli cluster update                       # check, show, ask
+pvecli cluster update --maintenance         # move HA guests away from each node first
+pvecli cluster update --ssh-user admin --ssh-key ~/.ssh/pve_ed25519 --ssh-port 2222
+pvecli -o json cluster update --yes         # automation
 ```
 
-Output (JSON format):
-```json
-{
-  "has_updates": true,
-  "nodes": [
-    {
-      "node": "node01",
-      "ip": "192.168.99.4",
-      "status": "updates_available",
-      "updates_count": 5,
-      "updates_preview": [
-        "proxmox-ve/stable 8.1.0 amd64 [upgradable from: 8.0.2]",
-        "pve-kernel-6.5/stable 8.1.0 all [upgradable from: 8.0.4]"
-      ]
-    },
-    {
-      "node": "node02",
-      "ip": "192.168.99.5",
-      "status": "up_to_date"
-    }
-  ]
-}
+Text output of the check:
+
 ```
-
-You'll be prompted:
-```
-Do you want to apply these updates? [y/N]:
-```
-
-### Auto-Approve Updates
-
-```bash
-pvecli cluster update --yes
-```
-
-Skips confirmation and applies updates immediately.
-
-### Text Output Format
-
-```bash
-pvecli config set output_format text
-pvecli cluster update
-```
-
-Output:
-```
-Found 4 nodes in cluster
+Found 3 nodes in cluster
 SSH User: root
-SSH Key: /root/.ssh/id_rsa
+SSH Key: /root/.ssh/id_ed25519
 SSH Port: 22
 
 Checking for updates on all nodes...
-  → node01 (192.168.99.4)... ✓ 5 updates available
-  → node02 (192.168.99.5)... ✓ No updates available
-  → node03 (192.168.99.6)... ✓ 2 updates available
-  → node04 (192.168.99.7)... ✓ No updates available
+  → node01 (192.0.2.11)... ✓ 5 updates available
+  → node02 (192.0.2.12)... ✓ No updates available
+  → node03 (192.0.2.13)... ✓ 2 updates available
 
 ═══════════════════════════════════════
 Updates Summary:
 ═══════════════════════════════════════
 
-node01 (192.168.99.4): Updates available
-  • proxmox-ve/stable 8.1.0 amd64
-  • pve-kernel-6.5/stable 8.1.0 all
-  ... and 3 more
-
-node03 (192.168.99.6): Updates available
-  • pve-firmware/stable 3.9-1 all
-  • pve-qemu-kvm/stable 8.1.2-1 amd64
-
-Do you want to apply these updates? [y/N]:
+node01 (192.0.2.11): Updates available
+  • proxmox-ve/stable 9.1.0 all [upgradable from: 9.0.11]
+  ...
 ```
 
-## Configuration
+During the upgrade:
 
-### SSH Settings in Config
+```
+node01 (192.0.2.11):
+  → Running apt full-upgrade...
+  ✓ Updates applied successfully
 
-Add SSH settings to your environment in `~/.devxo/pve.yaml`:
-
-```yaml
-environments:
-  homelab:
-    api_url: https://192.168.99.4:8006/api2/json
-    token_id: root@pam!pvecli
-    token_secret: xxx
-    insecure_skip_verify: true
-    ssh_user: root
-    ssh_key_path: /root/.ssh/id_rsa
-    ssh_port: 22
-default_env: homelab
-output_format: text
+═══════════════════════════════════════
+Final Summary:
+  ✓ Success: 2 nodes
+═══════════════════════════════════════
 ```
 
-Then simply run:
-```bash
-pvecli cluster update
-```
+JSON prints two documents: the check (`nodes` with `node`, `ip`, `status` =
+`updates_available`/`up_to_date`/`error`, `updates_count`, `updates_preview` (at most 10),
+`error`; and `has_updates`) and, after the upgrade, `results` (`status` = `success`/`failed`/`skipped`)
+with `success_count`, `failed_count` and `skipped_count`.
 
-### SSH Key Setup
+## Errors and exit status
 
-Copy your SSH key to all nodes:
-
-```bash
-# For each node
-ssh-copy-id root@192.168.99.4
-ssh-copy-id root@192.168.99.5
-ssh-copy-id root@192.168.99.6
-ssh-copy-id root@192.168.99.7
-```
-
-Or use the setup wizard:
-```bash
-pvecli config
-```
-
-## Output Formats
-
-The command respects the configured output format:
-
-- **Text** (default) - Interactive progress and human-readable summaries
-- **JSON** (`-o json`) - Structured output for automation
-- **YAML** (`-o yaml`) - Human-readable structured format
-- **Text** - Pretty formatted text output
-
-Change format:
-```bash
-pvecli config set output_format text
-pvecli config set output_format yaml
-pvecli config set output_format json
-```
-
-## Error Handling
-
-Host keys for the node addresses must already be in `known_hosts`. If SSH cannot check a node and no node has a package list, the command exits with an error instead of reporting the cluster as up to date.
-
-If a node fails during the upgrade and other nodes have updates, the command continues with those nodes:
-
-```json
-{
-  "nodes": [
-    {
-      "node": "node01",
-      "ip": "192.168.99.4",
-      "status": "error",
-      "error": "SSH connection failed: connection refused"
-    },
-    {
-      "node": "node02",
-      "ip": "192.168.99.5",
-      "status": "up_to_date"
-    }
-  ]
-}
-```
+| Situation | Result |
+|-----------|--------|
+| Node not in known_hosts / changed key | That node is reported as `error`. If no node has updates, the command fails with `could not check N of M nodes` |
+| Some nodes could not be checked, others have updates | The reachable nodes with updates are offered and upgraded; the others stay `error` |
+| Upgrade fails on a node | Stops; exit status 1 with `updates failed on 1 node(s); X node(s) updated, Y skipped` |
+| `SSH key not found: ...` | Check `--ssh-key` / `ssh_key_path` |
 
 ## Requirements
 
-- SSH access to all Proxmox nodes
-- SSH key authentication configured
-- `apt` package manager (Debian-based systems)
+- SSH key access to every node as a user that may run `apt-get` (normally root)
+- Node host keys in `~/.ssh/known_hosts` (or opt-in trust on first use)
+- Debian-based Proxmox VE nodes
 
-## References
+## See Also
 
-- [Proxmox VE API Documentation](https://pve.proxmox.com/pve-docs/api-viewer/)
-- [Debian APT Documentation](https://wiki.debian.org/Apt)
+- [config](config) - SSH settings, `ssh_host_key_policy`
+- [ha](ha) - `ha maintenance`
+- [Proxmox VE: System software updates](https://pve.proxmox.com/wiki/System_Software_Updates)

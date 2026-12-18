@@ -1,246 +1,120 @@
 # console
 
-Flexible console access to VMs and LXC containers with multiple access modes.
-
-## Overview
-
-The `console` command provides flexible console access to VMs and containers through four different modes:
-
-1. **Browser mode** (default): Opens noVNC web console via SSH tunnel
-2. **Terminal mode**: Direct terminal access via SSH (qm terminal for VMs, pct enter for LXC)
-3. **VNC Viewer mode**: Opens native VNC client application
-4. **SSH mode**: Direct SSH connection to VM/container with IP auto-detection
-
-The command automatically detects which node hosts the instance and establishes the appropriate connection.
+Open a console to a VM or container. The node is found automatically.
 
 ## Usage
 
 ```bash
-pvecli console <vmid> [flags]
+pvecli console <vmid/ctid> [flags]
 ```
 
-### Flags
+| Mode | Flag | What it does | Needs SSH |
+|------|------|--------------|-----------|
+| Browser (default) | – | Prints the noVNC URL of the Proxmox VE web UI and opens it | no |
+| Terminal | `-t`, `--terminal` | SSH to the node and run `qm terminal <vmid>` (VM) or `pct enter <ctid>` (container) | node |
+| VNC viewer | `-v`, `--vncviewer` | SSH tunnel to the VM's TCP VNC port and a local VNC client | node |
+| SSH | `--ssh` | SSH to the guest's IP; falls back to the node when the IP is unknown | guest or node |
 
-| Flag | Short | Type | Default | Description |
-|------|-------|------|---------|-------------|
-| `--ssh` | | bool | false | Open SSH console to host node |
-| `--terminal` | `-t` | bool | false | Open terminal directly (no VNC) |
-| `--vncviewer` | `-v` | bool | false | Open VNC viewer client |
-| `--browser` | `-b` | bool | true | Open browser automatically (browser mode) |
-| `--user` | `-u` | string | root | SSH user (default: from config or 'root') |
-| `--key` | `-k` | string | ~/.ssh/id_rsa | SSH key path (default: from config) |
-| `--port` | `-p` | int | 22 | SSH port (default: from config or 22) |
-| `--local-port` | `-l` | int | 5900 | Local port for SSH tunnel |
-| `--remote-port` | `-r` | int | auto | Remote VNC port (auto-detected) |
+## Flags
 
-## Modes
+| Flag | Description |
+|------|-------------|
+| `-b`, `--browser` | Open the browser automatically (browser mode; default true). `--browser=false` only prints the URL |
+| `-u`, `--user` | SSH user (default: `ssh_user` from the config, else `root`) |
+| `-k`, `--key` | SSH key (default: `ssh_key_path`, else the first of `~/.ssh/id_rsa`, `id_ed25519`, `id_ecdsa`) |
+| `-p`, `--port` | SSH port (default: `ssh_port`, else 22) |
+| `-l`, `--local-port` | Local tunnel port, VNC viewer mode (default 5900) |
+| `-r`, `--remote-port` | Remote VNC port, VNC viewer mode (default: from the VM's `args: -vnc`) |
+| `--accept-new-host-keys` | Record the host key of a host missing from known_hosts (trust on first use); a changed key is still refused |
 
-### 1. Browser Mode (Default)
-
-Opens noVNC web console in your browser via SSH tunnel.
+## Browser mode
 
 ```bash
-# Open browser console (default)
 pvecli console 240
-
-# Tunnel only, no browser
 pvecli console 240 --browser=false
-
-# Custom local port
-pvecli console 240 --local-port 12345
 ```
 
-**How it works:**
-1. Detects node hosting the VM/container
-2. Creates SSH tunnel: `localhost:5900 -> node:5900`
-3. Opens Proxmox noVNC URL in browser
-4. Press Ctrl+C to close tunnel
-
-**Exit:** Press `Ctrl+C` to close the tunnel
-
-### 2. Terminal Mode
-
-Direct terminal access via SSH (no VNC needed).
-
-```bash
-# Open terminal console
-pvecli console 240 --terminal
-pvecli console 240 -t
+```
+Locating instance 240...
+noVNC Console URL:
+   https://pve1.example.com:8006/?console=kvm&node=node01&novnc=1&vmid=240
 ```
 
-**How it works:**
-- **For VMs**: Runs `qm terminal <vmid>` via SSH
-- **For LXC**: Runs `pct enter <vmid>` via SSH
+The URL points to the web UI of the configured `api_url`. The browser logs in to the web UI as
+usual. No SSH and no tunnel are used; this mode works for VMs and containers.
 
-**Exit Instructions:**
-- **VM**: Press `Ctrl+O` to exit serial terminal, then type `exit` for SSH
-- **LXC**: Type `exit` or press `Ctrl+D`, then type `exit` for SSH
-
-### 3. VNC Viewer Mode
-
-Opens native VNC client application.
+## Terminal mode
 
 ```bash
-# Open VNC viewer
-pvecli console 240 --vncviewer
+pvecli console 240 -t     # VM: qm terminal 240 (serial console)
+pvecli console 109 -t     # container: pct enter 109
+```
+
+Exit: VM – `Ctrl+O`, then `exit` for the SSH session. Container – `exit` or `Ctrl+D`, then `exit`.
+
+`qm terminal` needs a serial port on the VM (`serial0: socket`) and a guest that uses it. If
+`pct enter` fails, pvecli suggests the browser mode or `pct enter` on the node.
+
+## VNC viewer mode
+
+```bash
 pvecli console 240 -v
+pvecli console 240 -v --local-port 12345 --remote-port 5901
 ```
 
-**Supported VNC clients:**
-- vncviewer (TightVNC)
-- vinagre (GNOME)
-- krdc (KDE)
-- remmina
+Proxmox VE serves consoles through noVNC. QEMU normally has **no TCP VNC port**: it listens on a
+local socket with a one-time ticket. This mode works only when the VM has an explicit VNC server in
+its config (`args: -vnc 0.0.0.0:<display>`, port 5900+display) or you pass `--remote-port`.
+Otherwise pvecli stops with:
 
-**Exit:** Press `Ctrl+C` to close the tunnel
+```
+qemu 240 has no TCP VNC server, so a VNC viewer cannot connect.
+Use the noVNC console instead: pvecli console 240
+```
 
-### 4. SSH Mode
+When a port exists, pvecli opens `ssh -L localhost:<local-port>:...` to the node and starts the first
+installed viewer of `vncviewer`, `vinagre`, `krdc`, `remmina` with `localhost:<local-port>`.
+`Ctrl+C` closes the tunnel. Containers have no VNC server.
 
-Direct SSH connection to VM/container with automatic IP detection.
+## SSH mode
 
 ```bash
-# SSH to VM/container (auto-detects IP)
 pvecli console 502 --ssh
-
-# SSH with custom user
-pvecli console 502 --ssh --user admin
-
-# SSH with custom key and port
-pvecli console 502 --ssh --key ~/.ssh/custom_key --port 2222
+pvecli console 502 --ssh --user admin --key ~/.ssh/vm_ed25519 --port 2222
 ```
 
-**How it works:**
-1. Locates VM/container on cluster
-2. Gets IP from QEMU Guest Agent (VMs) or network config (containers)
-3. Connects directly via SSH
-4. Falls back to node SSH if IP detection fails
+1. The guest's IPv4 address is read from the QEMU guest agent (VM, first non-loopback IPv4) or
+   from the static `ip=` of the container's network config (`dhcp` does not count).
+2. The address is validated. pvecli connects to `<user>@<guest-ip>`.
+3. If there is no address (no agent, DHCP container, ...), pvecli connects to the **node** instead
+   and tells you to run `qm terminal <vmid>` or `pct console <ctid>` there.
 
-**Exit:** Type `exit` or press `Ctrl+D`
+Terminal and SSH mode need an interactive terminal
+(`console --ssh and --terminal need an interactive terminal`).
+
+## SSH host keys
+
+Every `ssh` that `console` starts gets `-o StrictHostKeyChecking=yes`, which overrides that setting in
+your `~/.ssh/config`. Which files and sources ssh trusts (`UserKnownHostsFile`, `VerifyHostKeyDNS`,
+`KnownHostsCommand`) still come from your ssh config.
+
+- An unknown host is refused by ssh (`Host key verification failed.`).
+- A changed host key is always refused.
+- `--accept-new-host-keys` or `ssh_host_key_policy: accept-new` in the environment change the option to
+  `StrictHostKeyChecking=accept-new`: an unknown key is recorded, a changed key is still refused.
+
+This applies to nodes **and** to guests in SSH mode. Add node keys as in
+[Home → SSH host keys](Home#ssh-host-keys); verify a guest's key the same way, from its own console.
 
 ## Examples
 
-### Basic Usage
-
-```bash
-# Browser mode (default) - noVNC
-pvecli console 240
-
-# Terminal mode for quick access
-pvecli console 240 -t
-
-# VNC viewer mode
-pvecli console 240 -v
-
-# SSH mode with IP detection
-pvecli console 502 --ssh
 ```
-
-### Browser Mode Example
-
-```bash
-$ pvecli console 240
-Locating instance 240...
-Found VM 240 on node node01 (192.168.99.4)
-VNC display: 0, VNC port: 5900
-Creating SSH tunnel: localhost:5900 -> 192.168.99.4:5900
-SSH tunnel established!
-
-noVNC Console URL:
-   https://192.168.99.4:8006/?console=kvm&novnc=1&vmid=240&node=node01
-
-Opening browser...
-Alternative: Use VNC client to connect to localhost:5900
-   Example: vncviewer localhost:5900
-
-Press Ctrl+C to close the tunnel...
-```
-
-### Terminal Mode Example (VM)
-
-```bash
-$ pvecli console 240 --terminal
-Locating instance 240...
-Found VM 240 on node node01 (192.168.99.4)
-Opening terminal console via SSH...
-
-╔══════════════════════════════════════════════════════════╗
-║  HOW TO EXIT:                                            ║
-║  Press Ctrl+O to exit serial terminal                    ║
-║  Then type 'exit' to close SSH                           ║
-╚══════════════════════════════════════════════════════════╝
-
-starting serial terminal on interface serial0 (press Ctrl+O to exit)
-
-Ubuntu 22.04.3 LTS vm-240 ttyS0
-
-vm-240 login: root
-Password:
-root@vm-240:~#
-```
-
-### Terminal Mode Example (LXC)
-
-```bash
-$ pvecli console 109 --terminal
-Locating instance 109...
-Found Container 109 on node node01 (192.168.99.4)
-Opening terminal console via SSH...
-
-╔══════════════════════════════════════════════════════════╗
-║  HOW TO EXIT:                                            ║
-║  Type 'exit' or press Ctrl+D                             ║
-║  Then type 'exit' to close SSH                           ║
-╚══════════════════════════════════════════════════════════╝
-
-root@docker:~#
-```
-
-### SSH Mode Example (VM with QEMU Guest Agent)
-
-```bash
 $ pvecli console 502 --ssh
 Locating instance 502...
 Getting IP from QEMU Guest Agent...
-Found qemu 502 with IP 192.168.99.204
-Connecting to root@192.168.99.204:22...
+Found qemu 502 with IP 192.0.2.50
+Connecting to root@192.0.2.50:22...
 
-Linux dev 5.15.0-91-generic #101-Ubuntu SMP
-root@dev:~#
-```
-
-### SSH Mode Example (LXC Container)
-
-```bash
-$ pvecli console 109 --ssh
-Locating instance 109...
-Getting IP from container config...
-Found lxc 109 with IP 192.168.99.109
-Connecting to root@192.168.99.109:22...
-
-Linux docker 6.8.4-3-pve #1 SMP PREEMPT_DYNAMIC
-root@docker:~#
-```
-
-### VNC Viewer Mode Example
-
-```bash
-$ pvecli console 240 --vncviewer
-Locating instance 240...
-Found VM 240 on node node01 (192.168.99.4)
-VNC display: 0, VNC port: 5900
-Creating SSH tunnel: localhost:5900 -> 192.168.99.4:5900
-SSH tunnel established!
-
-Opening VNC viewer...
-   Using vncviewer
-VNC viewer started
-
-Press Ctrl+C to close the tunnel...
-```
-
-### SSH Mode - VM without Guest Agent (Fallback)
-
-```bash
 $ pvecli console 240 --ssh
 Locating instance 240...
 Getting IP from QEMU Guest Agent...
@@ -250,239 +124,29 @@ Falling back to node SSH connection...
 After connecting, use:
   qm terminal 240    (for VM console)
 
-Connecting to node node01 (192.168.99.4) as root@192.168.99.4:22...
-
-Linux node01 6.14.11-4-pve #1 SMP PREEMPT_DYNAMIC
-root@node01:~# qm terminal 240
+Connecting to node node01 (192.0.2.11) as root@192.0.2.11:22...
 ```
-
-## Configuration
-
-### SSH Settings in Config
-
-Add SSH settings to your environment in `~/.devxo/pve.yaml`:
-
-```yaml
-environments:
-  homelab:
-    api_url: https://192.168.99.4:8006/api2/json
-    token_id: root@pam!pvecli
-    token_secret: xxx
-    insecure_skip_verify: true
-    ssh_user: root
-    ssh_key_path: /root/.ssh/id_rsa
-    ssh_port: 22
-default_env: homelab
-```
-
-Then simply run:
-```bash
-pvecli console <vmid>
-```
-
-### SSH Key Setup
-
-Copy your SSH key to VMs/containers:
-
-```bash
-# For VMs/containers
-ssh-copy-id root@192.168.99.204
-ssh-copy-id root@192.168.99.35
-```
-
-Or use cloud-init for VMs:
-
-```yaml
-# cloud-init user-data
-users:
-  - name: root
-    ssh_authorized_keys:
-      - ssh-rsa AAAAB3NzaC1yc2E... root@proxmox
-```
-
-## Requirements
-
-### For Browser Mode
-- SSH access to Proxmox nodes
-- SSH key authentication configured
-- Web browser installed
-- VNC enabled on VM (default for Proxmox VMs)
-
-### For Terminal Mode
-- SSH access to Proxmox nodes
-- SSH key authentication configured
-- **For VMs**: Serial console enabled (default in Proxmox)
-- **For LXC**: Console access (may not work with unprivileged containers)
-
-### For VNC Viewer Mode
-- SSH access to Proxmox nodes
-- SSH key authentication configured
-- VNC client installed (vncviewer, vinagre, krdc, or remmina)
-- VNC enabled on VM
-
-### For SSH Mode
-- **For VMs**: QEMU Guest Agent installed and running
-- **For Containers**: Static IP configured in `net0`
-- SSH server running in VM/container
-- SSH key authentication configured
-- **Fallback**: SSH access to Proxmox nodes
-
-## VNC Port Calculation
-
-Proxmox VMs use VNC for console access:
-
-- **Default VNC port**: 5900 + display number
-- **Display 0**: Port 5900 (most common)
-- **Display 1**: Port 5901
-- **Display 2**: Port 5902
-
-The command auto-detects the display number from VM configuration.
 
 ## Troubleshooting
 
-### SSH Connection Failed (All Modes)
+| Problem | Fix |
+|---------|-----|
+| `Host key verification failed.` | The host is not in known_hosts or its key changed. Add the verified key, or for a new host use `--accept-new-host-keys` |
+| `ssh to root@192.0.2.11 failed (exit 255): check that 'ssh root@192.0.2.11' works from this machine` | Test that exact ssh command; check key, user, port |
+| `SSH tunnel to ... closed unexpectedly` | Local port in use (`--local-port`), or the node refused the tunnel |
+| `... has no TCP VNC server ...` | Use browser mode, or configure `args: -vnc` |
+| `No VNC viewer found. Please install one of: [...]` | Install e.g. `tigervnc-viewer`, or connect a client to `localhost:<local-port>` yourself |
+| Browser does not open | Open the printed URL manually |
+| SSH mode connects to the node | The guest has no reported IP: install/start `qemu-guest-agent` (VM) or give the container a static `ip=` |
 
-```
-Error: failed to start SSH tunnel: ...
-```
+## Required Permissions
 
-**Solutions:**
-1. Verify SSH key is configured: `ssh root@node01`
-2. Check SSH settings in config: `~/.devxo/pve.yaml`
-3. Ensure SSH service is running on nodes
+- Browser mode: the web UI login needs `VM.Console` on the guest
+- All modes: `VM.Audit` to locate the guest; SSH modes need SSH access to the node or guest
+- SSH mode for VMs: `VM.GuestAgent.Audit` (or `.Unrestricted`) to read the guest IP
 
-### LXC Console Access Failed (Terminal Mode)
+## See Also
 
-```
-⚠️  LXC console access failed (common issue with unprivileged containers)
-💡 Try using browser mode instead:
-   pvecli console 109
-```
-
-**Solutions:**
-1. Use browser mode: `pvecli console 109` (without --terminal)
-2. SSH to node and run: `pct enter 109`
-3. Use SSH mode: `pvecli console 109 --ssh`
-
-### VNC Viewer Not Found (VNC Viewer Mode)
-
-```
-No VNC viewer found. Please install one of: [vncviewer vinagre krdc remmina]
-```
-
-**Solutions:**
-```bash
-# Ubuntu/Debian
-apt install tigervnc-viewer
-
-# Fedora/RHEL
-dnf install tigervnc
-
-# Arch Linux
-pacman -S tigervnc
-```
-
-### Browser Not Opening (Browser Mode)
-
-If browser doesn't open automatically:
-
-1. Copy the noVNC URL from output
-2. Open manually in browser
-3. Or use VNC client: `vncviewer localhost:5900`
-
-### Port Already in Use (Browser/VNC Viewer Mode)
-
-```
-Error: bind: address already in use
-```
-
-**Solution:** Use different local port:
-```bash
-pvecli console 240 --local-port 5901
-```
-
-### Permission Denied (SSH Mode)
-
-SSH key not copied to VM/container:
-
-```bash
-ssh-copy-id root@<vm-ip>
-```
-
-### QEMU Guest Agent Not Running (SSH Mode)
-
-Install and enable the agent:
-
-```bash
-# Debian/Ubuntu
-apt install qemu-guest-agent
-systemctl enable --now qemu-guest-agent
-
-# CentOS/RHEL
-yum install qemu-guest-agent
-systemctl enable --now qemu-guest-agent
-```
-
-### Container IP Not Detected (SSH Mode)
-
-Ensure static IP is configured:
-
-```bash
-# In Proxmox
-pct set 109 -net0 name=eth0,bridge=vmbr0,ip=192.168.99.109/24,gw=192.168.99.1
-```
-
-## Use Cases
-
-### 1. Quick Terminal Access
-
-```bash
-# Fastest way to access VM terminal
-pvecli console 240 -t
-```
-
-### 2. Graphical Console
-
-```bash
-# Access VM desktop environment
-pvecli console 240
-```
-
-### 3. Direct SSH to VM
-
-```bash
-# SSH directly to VM with IP detection
-pvecli console 502 --ssh
-```
-
-### 4. Multiple Consoles
-
-```bash
-# Open multiple consoles with different ports
-pvecli console 240 --local-port 5900 &
-pvecli console 241 --local-port 5901 &
-pvecli console 242 --local-port 5902 &
-```
-
-## Security Considerations
-
-1. **SSH Tunneling**: All VNC traffic is encrypted through SSH tunnel
-2. **No Direct VNC**: VNC port is not exposed directly
-3. **Key Authentication**: Uses SSH key authentication (no passwords)
-4. **Local Only**: VNC is bound to localhost (127.0.0.1)
-
-## Related Commands
-
-- [status](status) - Check VM/container status
-- [start](start) - Start VM/container
-- [stop](stop) - Stop VM/container
-- [info](info) - Show VM/container configuration
-
-## References
-
-- [Proxmox VE API Documentation](https://pve.proxmox.com/pve-docs/api-viewer/)
-- [QEMU Guest Agent](https://pve.proxmox.com/wiki/Qemu-guest-agent)
-- [LXC Network Configuration](https://pve.proxmox.com/wiki/Linux_Container)
-- [noVNC Project](https://novnc.com/)
-- [Proxmox VE Console](https://pve.proxmox.com/wiki/Console)
-- [QEMU VNC Server](https://www.qemu.org/docs/master/system/vnc-security.html)
+- [config](config) - SSH settings
+- [agent](agent) - guest agent
+- [Proxmox VE: noVNC console](https://pve.proxmox.com/wiki/Console)

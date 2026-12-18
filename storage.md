@@ -54,6 +54,7 @@ pvecli storage add plugin-store --type mystorage --option server=10.0.0.8 --opti
 | `--wipe-removed` | Zero an LVM volume before it is removed |
 | `--option key=value` | Extra plugin property. Repeat the flag |
 | `--delete` | Settings to remove when updating |
+| `-y`, `--yes` | Do not ask for confirmation (`add`, `set`) |
 
 Required fields when adding a storage:
 
@@ -63,7 +64,20 @@ Required fields when adding a storage:
 - `lvmthin` needs `--vgname` and `--thinpool`;
 - `dir` needs `--path`.
 
-Only flags present on the command line are sent.
+Only flags present on the command line are sent. Other missing fields are an error from pvecli
+(`iscsi storage requires --portal and --target`) or from Proxmox VE.
+
+## Confirmation
+
+`storage add` and `storage set` ask before sending anything:
+
+```
+[env prod @ pve1.example.com] Add nvmeof storage nvme-prod (every node it applies to will use it)? [y/N]
+[env prod @ pve1.example.com] Change storage shared-lvm (snapshot-as-volume-chain)? Guests using it may be affected. [y/N]
+```
+
+Without a terminal, or with `-o json`/`-o yaml`, they refuse unless `--yes` (`-y`) is given.
+`storage list` only reads.
 
 ## API endpoints
 
@@ -72,6 +86,11 @@ GET  /api2/json/storage
 POST /api2/json/storage
 PUT  /api2/json/storage/{storage}
 ```
+
+## Required permissions
+
+- `storage list`: any user; only storages with `Datastore.Audit` or `Datastore.AllocateSpace` are listed
+- `storage add`, `storage set`: `Datastore.Allocate` on `/storage`
 
 ## See also
 

@@ -216,7 +216,7 @@ Mount: /home
 Run a program inside the guest. The arguments are the program and its argv, not a shell line. Pass an absolute path. `bash -c` is the way to run a shell pipeline.
 
 ```bash
-pvecli agent exec <vmid> <program> [args...]
+pvecli agent exec <vmid> [-y] -- <program> [args...]
 ```
 
 The guest agent has to allow `guest-exec`. Some images blacklist it.
@@ -248,39 +248,52 @@ FILTER_RPC_ARGS="--allow-rpcs=guest-sync-delimited,guest-sync,guest-ping,guest-g
 sudo systemctl restart qemu-guest-agent
 ```
 
+#### Confirmation
+
+The command runs as the guest agent user (usually root), so it asks first:
+
+```
+[env prod @ pve1.example.com] Run "df -h" as the guest agent user (usually root) in VM 100 on node01? [y/N]
+```
+
+Without a terminal, or with `-o json`/`-o yaml`, it refuses unless `--yes` (`-y`) is given.
+
 #### Examples
 
-**Simple command:**
+Put `--` before the guest command, so that its own options (`-h`, `-c`, ...) are not read as pvecli flags:
+
 ```bash
-pvecli agent exec 100 ls /root
+pvecli agent exec 100 -- /usr/bin/ls /root
+pvecli agent exec 100 -- df -h
+pvecli agent exec 100 -- bash -c "uptime && free -h"
+pvecli -o json agent exec 100 --yes -- systemctl is-active nginx
 ```
 
-**Command with arguments:**
+#### Output and exit status
+
+The result has `out-data` (stdout), `err-data` (stderr), `exitcode`, `exited`, `pid` and, if the
+process was killed, `signal`. Text mode prints these fields as `key: value` lines. For the bare
+output use JSON:
+
 ```bash
-pvecli agent exec 100 df -h
+pvecli -o json agent exec 100 --yes -- uptime | jq -r '."out-data"'
 ```
 
-**Multiple commands:**
-```bash
-pvecli agent exec 100 bash -c "uptime && free -h"
-```
-
-**Output (Text):**
-```
- 14:23:45 up 5 days,  3:21,  0 users,  load average: 0.00, 0.01, 0.05
-              total        used        free      shared  buff/cache   available
-Mem:          3.8Gi       1.2Gi       1.5Gi        12Mi       1.1Gi       2.4Gi
-Swap:         2.0Gi          0B       2.0Gi
-```
-
-**Output (JSON):**
 ```json
 {
   "exitcode": 0,
+  "exited": true,
   "out-data": " 14:23:45 up 5 days,  3:21,  0 users,  load average: 0.00, 0.01, 0.05\n",
-  "exited": true
+  "pid": 4711
 }
 ```
+
+Like `ssh`, pvecli exits with the guest command's exit status. A command killed by a signal gives
+128+signal, and values outside 0–255 become 1. The result is printed first.
+
+The command waits up to about 30 seconds for the guest process; after that it fails with
+`command execution timeout` while the process keeps running in the guest. Start long jobs in the
+background inside the guest (for example `systemd-run`).
 
 **Use Cases:**
 - Remote command execution
@@ -339,7 +352,7 @@ pvecli agent ping 100
 ### Command disabled error
 
 ```bash
-pvecli agent exec 100 ls
+pvecli agent exec 100 --yes -- ls
 # Error: The command guest-exec has been disabled for this instance
 ```
 
@@ -348,11 +361,12 @@ pvecli agent exec 100 ls
 ### Timeout error
 
 ```bash
-pvecli agent exec 100 sleep 60
+pvecli agent exec 100 --yes -- sleep 60
 # Error: command execution timeout
 ```
 
-**Solution:** Command takes longer than 15 seconds. Use background execution or increase timeout.
+**Solution:** pvecli waits about 30 seconds and the limit cannot be changed. Start long jobs in the
+background inside the guest (e.g. `systemd-run`).
 
 ---
 
@@ -380,11 +394,16 @@ pvecli agent exec 100 sleep 60
 - `GET /nodes/{node}/qemu/{vmid}/agent/exec-status`
 - `GET /nodes/{node}/qemu/{vmid}/agent/get-time`
 
+## Required Permissions
+
+- Read commands (`ping`, `network`, `osinfo`, `fsinfo`, `time`): `VM.GuestAgent.Audit` or `VM.GuestAgent.Unrestricted` on the VM
+- `agent exec`: `VM.GuestAgent.Unrestricted` on the VM
+
 ---
 
 ## See Also
 
-- [info](info.md) - VM configuration
-- [status](status.md) - VM status
-- [console](console.md) - Interactive console
-- [list](list.md) - List VMs
+- [info](info) - VM configuration
+- [status](status) - VM status
+- [console](console) - Interactive console
+- [list](list) - List VMs

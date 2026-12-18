@@ -1,289 +1,141 @@
 # backup
 
-Manage backups on PBS or NFS storage.
+List, create and delete guest backups (vzdump archives on PBS, NFS, CIFS, a directory storage, ...).
 
 ## Usage
 
 ```bash
-pvecli backup list --storage <storage> [flags]
-pvecli backup delete <volid> --storage <storage>
-pvecli backup create --vmid <id> --storage <storage>
+pvecli backup list --storage <name|pbs|nfs> [--vmid <id>] [--node <node>]
+pvecli backup create (--vmid <id[,id...]> | --all) [flags]
+pvecli backup delete <volid> --storage <name|pbs|nfs> [--node <node>] [-y]
 ```
 
-## Description
+`--storage` takes a storage name, or the type `pbs`/`nfs`; a type selects the first enabled storage
+of that type.
 
-The backup command lists, creates, and deletes backups stored on PBS (Proxmox Backup Server) or NFS storage. It works with both VM (QEMU) and container (LXC) backups.
-
-## Commands
-
-### backup create
-
-Start a manual backup on a node. `--notification-mode none` turns off notification email for that run. Proxmox VE 9.3 added this mode so a manual backup does not have to send mail.
-
-```bash
-pvecli backup create --vmid 230 --storage PBS_HomeLAB --mode snapshot
-pvecli backup create --vmid 230 --storage PBS_HomeLAB --notification-mode none
-pvecli backup create --all --storage PBS_HomeLAB --node node01
-```
-
-**Flags:**
+## backup list
 
 | Flag | Description |
 |------|-------------|
-| `--vmid` | One guest ID, or a comma-separated list. Required unless `--all` is set |
-| `--all` | Backup every guest on the node |
-| `--storage` | Target storage |
-| `--mode` | `snapshot`, `suspend`, or `stop` |
-| `--notification-mode` | `auto`, `legacy-sendmail`, `notification-system`, or `none` |
-| `--node` | Node that runs the backup. Defaults to the first online node |
+| `-s`, `--storage` | Storage name or type (required) |
+| `-v`, `--vmid` | Only backups of this guest |
+| `--node` | Node to read from. Required for node-local storage such as `local` |
 
-The command returns the vzdump task UPID.
-
-### backup list
-
-List backup archives on a storage. The query asks for `content=backup`, and disks, cloud-init images, and templates are left out. You can specify either a storage name or storage type (pbs/nfs).
+Only backup archives are listed (`content=backup`); disks, ISO images and templates are left out.
 
 ```bash
-# Using storage type (auto-detects first matching storage)
 pvecli backup list -s pbs
-pvecli backup list --storage nfs
-
-# Using specific storage name
-pvecli backup list -s PBS_HomeLAB
-pvecli backup list --storage PBS_HomeLAB --vmid 230
+pvecli -o json backup list --storage PBS_HomeLAB --vmid 230
+pvecli backup list --storage local --node node01
 ```
 
-**Flags:**
-- `--storage, -s` - Storage name or type (pbs/nfs) - required
-- `--vmid` - Filter by VMID (optional)
+Each entry is the Proxmox VE storage content item, for example:
 
-**Output (JSON):**
-```json
-[
-  {
-    "volid": "PBS_HomeLAB:backup/vm/230/2025-11-06T14:45:00Z",
-    "vmid": 230,
-    "format": "pbs-vm",
-    "size": 5368709120,
-    "ctime": 1730905500,
-    "notes": "Backup of k8s-master (VMID: 230) from node node04 in cluster production",
-    "content": "backup"
-  },
-  {
-    "volid": "PBS_HomeLAB:backup/ct/100/2025-11-06T14:45:00Z",
-    "vmid": 100,
-    "format": "pbs-ct",
-    "size": 1073741824,
-    "ctime": 1730905600,
-    "notes": "Backup of docker-host (VMID: 100) from node node01 in cluster production",
-    "content": "backup"
-  }
-]
-```
-
-### backup delete
-
-Delete one backup archive by its volume ID. The volume must appear in the backup list for that storage. A disk or any other content type is refused and left in place. You can specify either a storage name or storage type (pbs/nfs).
-
-```bash
-# Using storage type
-pvecli backup delete 'PBS_HomeLAB:backup/vm/230/2025-11-06T14:45:00Z' -s pbs
-
-# Using specific storage name
-pvecli backup delete 'PBS_HomeLAB:backup/vm/230/2025-11-06T14:45:00Z' --storage PBS_HomeLAB
-```
-
-**Flags:**
-- `--storage, -s` - Storage name or type (pbs/nfs) - required
-
-**Output (JSON):**
 ```json
 {
-  "volid": "PBS_HomeLAB:backup/vm/230/2025-11-06T14:45:00Z",
-  "storage": "PBS_HomeLAB",
-  "action": "delete",
-  "status": "success"
+  "content": "backup",
+  "ctime": 1730905500,
+  "format": "pbs-vm",
+  "notes": "k8s-master",
+  "size": 5368709120,
+  "vmid": 230,
+  "volid": "PBS_HomeLAB:backup/vm/230/2025-11-06T14:45:00Z"
 }
 ```
 
-## Output Formats
+A volume ID has the form `<storage>:<path>`. On PBS it is `<storage>:backup/{vm|ct}/<vmid>/<time>`; on a
+file storage it is `<storage>:backup/vzdump-qemu-<vmid>-<time>.vma.zst` and similar.
 
-### JSON Format (list)
-```json
-[
-  {
-    "volid": "PBS_HomeLAB:backup/vm/230/2025-11-06T14:45:00Z",
-    "vmid": 230,
-    "format": "pbs-vm",
-    "size": 5368709120
-  }
-]
-```
+## backup create
 
-### YAML Format (list)
-```yaml
-- volid: PBS_HomeLAB:backup/vm/230/2025-11-06T14:45:00Z
-  vmid: 230
-  format: pbs-vm
-  size: 5368709120
-```
+Start a vzdump backup on one node and wait for it.
 
-### Text Format (list)
-```
-PBS_HomeLAB:backup/vm/230/2025-11-06T14:45:00Z
-PBS_HomeLAB:backup/vm/230/2025-11-05T14:45:00Z
-PBS_HomeLAB:backup/vm/240/2025-11-06T14:45:00Z
-```
+| Flag | Description |
+|------|-------------|
+| `--vmid` | Guest ID, or a comma-separated list |
+| `--all` | Back up every guest on the node |
+| `--storage` | Target storage. Without it the node's vzdump default is used (usually `local`), and a note says so |
+| `--mode` | `snapshot` (default), `suspend` or `stop` |
+| `--notification-mode` | `auto`, `legacy-sendmail`, `notification-system` or `none` (`none` suppresses mail for this run; PVE 9.3) |
+| `--node` | Node that runs the backup |
+| `--timeout` | Seconds to wait for the task (default 21600 = 6 h) |
+| `--no-wait` | Return once the task is queued |
+| `-y`, `--yes` | Do not ask for confirmation |
 
-## Volume ID Format
+Which node runs the backup: `--node`, or the node of the guest when one `--vmid` is given, or the only
+node of a single-node cluster. With a list or `--all` in a cluster of several nodes, `--node` is
+required. vzdump backs up only the guests on that node.
 
-Volume IDs have the format:
-```
-<storage>:backup/<type>/<vmid>/<timestamp>
-```
-
-Examples:
-```
-# VM backup
-PBS_HomeLAB:backup/vm/230/2025-11-06T14:45:00Z
-
-# Container backup
-PBS_HomeLAB:backup/ct/100/2025-11-06T14:45:00Z
-```
-
-Components:
-- `storage` - Storage name (e.g., PBS_HomeLAB)
-- `type` - Instance type (vm for VMs, ct for containers)
-- `vmid` - VM/Container ID
-- `timestamp` - Backup timestamp in ISO format
-
-## Examples
-
-### List all backups using storage type
+`--mode stop` and `--mode suspend` interrupt running guests, so they ask first
+(`Back up guest 230 on node04 in stop mode (running guests are interrupted)?`). Snapshot mode does
+not ask. Without a terminal, or with `-o json`/`-o yaml`, the question is refused unless `--yes` is
+given.
 
 ```bash
-# List all PBS backups (auto-detects first PBS storage)
-pvecli backup list -s pbs
-
-# List all NFS backups
-pvecli backup list -s nfs
+pvecli backup create --vmid 230 --storage PBS_HomeLAB
+pvecli backup create --vmid 230 --storage PBS_HomeLAB --notification-mode none
+pvecli backup create --all --storage PBS_HomeLAB --node node01 --mode stop --yes
+pvecli backup create --vmid 230 --storage PBS_HomeLAB --no-wait
 ```
 
-### List all backups using storage name
+Output: `Backup completed`; with `--no-wait`:
+`Backup task started; follow it with: pvecli task wait <upid>`. JSON contains `node` and `task_id`.
+A failed task is an error (`backup: ...`), exit status 1.
+
+## backup delete
+
+Deletes one backup archive. The volume must appear in the backup list of that storage. A disk image or
+any other content type is refused and left in place. It asks first:
+`Permanently delete backup <volid>?`.
+
+| Flag | Description |
+|------|-------------|
+| `-s`, `--storage` | Storage name or type (required) |
+| `--node` | Node that holds the backup. Required for node-local storage |
+| `-y`, `--yes` | Do not ask for confirmation |
 
 ```bash
-pvecli backup list --storage PBS_HomeLAB
+pvecli backup delete 'PBS_HomeLAB:backup/vm/230/2025-11-05T14:45:00Z' -s PBS_HomeLAB
 ```
 
-### List backups for specific VM
+Output: `Backup <volid> deleted successfully`.
+
+## Errors
+
+| Message | Meaning |
+|---------|---------|
+| `storage local is local to each node; pass --node` | Node-local storage needs `--node` |
+| `storage X is disabled or not active on node N` | Enable it, or use another node |
+| `no enabled pbs storage for backups found` | No storage of that type |
+| `--vmid or --all is required` | `backup create` needs a target |
+| `not confirmed: ...` | No terminal and no `--yes` |
+
+## Automation: keep the newest three backups
+
+Review the list before deleting anything. `--yes` is needed without a terminal:
 
 ```bash
-# Using storage type
-pvecli backup list -s pbs --vmid 230
-
-# Using storage name
-pvecli backup list --storage PBS_HomeLAB --vmid 230
+pvecli -o json backup list -s PBS_HomeLAB --vmid 230 \
+  | jq -r 'sort_by(.ctime) | reverse | .[3:] | .[].volid' \
+  | while read -r volid; do
+      pvecli backup delete "$volid" -s PBS_HomeLAB --yes
+    done
 ```
 
-### List backups for specific container
-
-```bash
-# Using storage type
-pvecli backup list -s pbs --vmid 100
-
-# Using storage name
-pvecli backup list --storage PBS_HomeLAB --vmid 100
-```
-
-### Delete old backup
-
-```bash
-# First, list backups to find the volid
-pvecli backup list -s pbs --vmid 230
-
-# Then delete specific backup using storage type
-pvecli backup delete 'PBS_HomeLAB:backup/vm/230/2025-11-05T14:45:00Z' -s pbs
-
-# Or using storage name
-pvecli backup delete 'PBS_HomeLAB:backup/vm/230/2025-11-05T14:45:00Z' --storage PBS_HomeLAB
-```
-
-### Automation example
-
-```bash
-# Keep only last 3 backups for VM 230 (using storage type)
-pvecli backup list -s pbs --vmid 230 | \
-  jq -r '.[3:] | .[] | .volid' | \
-  while read volid; do
-    pvecli backup delete "$volid" -s pbs
-  done
-
-# Or using specific storage name
-pvecli backup list --storage PBS_HomeLAB --vmid 230 | \
-  jq -r '.[3:] | .[] | .volid' | \
-  while read volid; do
-    pvecli backup delete "$volid" --storage PBS_HomeLAB
-  done
-```
-
-## Storage Specification
-
-You can specify storage in two ways:
-
-### 1. Storage Type (Auto-Detection)
-
-Use `pbs` or `nfs` to automatically detect the first available storage of that type:
-
-```bash
-pvecli backup list -s pbs
-pvecli backup list -s nfs
-```
-
-The command will:
-- Query all available storages on the cluster
-- Find the first storage matching the specified type
-- Use that storage for the operation
-- Return an error if no matching storage is found
-
-### 2. Storage Name (Explicit)
-
-Use the exact storage name for precise control:
-
-```bash
-pvecli backup list -s PBS_HomeLAB
-pvecli backup list -s my-nfs-backup
-```
-
-## Storage Types
-
-Supported storage types for auto-detection:
-- **pbs** - Proxmox Backup Server (deduplicated backup storage)
-- **nfs** - Network File System storage
-
-Other storage types (must use explicit name):
-- **CIFS** - Windows file shares
-- **Directory** - Local directory storage
-
-## Important Notes
-
-1. **VMs and Containers** - The command works with both VM (QEMU) and container (LXC) backups
-2. **Backup format** - VMs use `pbs-vm` format, containers use `pbs-ct` format
-3. **VMID filtering** - The `--vmid` flag works for both VMs and containers
-4. **Volume ID** - Always includes the type (vm or ct) in the path
-
-## Use Cases
-
-1. **Cleanup old backups** - Remove outdated backups to free space
-2. **Audit backups** - List all backups for compliance
-3. **Backup verification** - Check if backups exist
-4. **Automation** - Script backup retention policies
+Proxmox VE can do this itself with prune settings on the storage or the backup job; prefer that.
 
 ## API Endpoints
 
-- `GET /nodes/{node}/storage/{storage}/content` - List backups
-- `DELETE /nodes/{node}/storage/{storage}/content/{volid}` - Delete backup
+- `GET /nodes/{node}/storage/{storage}/content?content=backup`
+- `DELETE /nodes/{node}/storage/{storage}/content/{volid}`
+- `POST /nodes/{node}/vzdump`, `GET /nodes/{node}/tasks/{upid}/status`
+
+## Required Permissions
+
+- List: `Datastore.Audit` or `Datastore.AllocateSpace` on the storage
+- Create: `VM.Backup` on the guests and `Datastore.AllocateSpace` on the storage
+- Delete: `Datastore.Allocate` on the storage, or `Datastore.AllocateSpace` on the storage together with `VM.Backup` on the guest
 
 ## See Also
 
-- [snapshot](snapshot.md) - Create backups
-- [task](task.md) - Monitor backup tasks
+- [snapshot](snapshot), [task](task), [storage](storage)

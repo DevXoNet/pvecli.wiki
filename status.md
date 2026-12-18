@@ -1,74 +1,53 @@
 # status
 
-Quick status check for a VM or container.
+Show the state of a VM or container. The node is found automatically.
 
 ## Usage
 
 ```bash
-# Check VM/container status
-pvecli status <vmid>
-
-# Examples
-pvecli status 230
-pvecli status 500
+pvecli status <vmid/ctid>
 ```
 
 ## Output
 
-Simple status output:
+Text:
 
 ```
-VM 230: k8s-master - running
+name: k8s-master
+node: node04
+status: running
+type: qemu
+vmid: 230
 ```
 
-Possible statuses:
-- `running` - VM/container is running
-- `stopped` - VM/container is stopped
-- `paused` - VM is paused
+JSON (`-o json`):
+
+```json
+{"name": "k8s-master", "node": "node04", "status": "running", "type": "qemu", "vmid": "230"}
+```
+
+`status` is the Proxmox VE state, for example `running`, `stopped` or `paused`. `type` is `qemu` or `lxc`.
+
+## Scripts
+
+Read the state from JSON, not from the text output:
+
+```bash
+state=$(pvecli -o json status 230 | jq -r .status)
+if [ "$state" = "running" ]; then echo "230 is running"; fi
+```
+
+A guest that does not exist is an error (exit status 1).
 
 ## API Endpoints
 
-```
-GET /api2/json/nodes/{node}/qemu/{vmid}/status/current
-GET /api2/json/nodes/{node}/lxc/{vmid}/status/current
-```
-
-## Features
-
-- Fast status check
-- Automatic node detection
-- Works with both VMs and containers
-- Simple output format
-
-## Examples
-
-### Check multiple VMs
-```bash
-for vmid in 230 500 502; do
-  pvecli status $vmid
-done
-```
-
-### Use in scripts
-```bash
-if pvecli status 230 | grep -q "running"; then
-  echo "VM is running"
-else
-  echo "VM is not running"
-fi
-```
-
-### Get just the status
-```bash
-pvecli status 230 | awk '{print $NF}'
-```
+- `GET /nodes/{node}/{qemu|lxc}/{vmid}/status/current`
 
 ## Required Permissions
 
-- `VM.Audit` - View VM/container status
+- `VM.Audit`
 
 ## See Also
 
-- [info](info.md) - Detailed information
-- [start](start.md) - Start VM/container
-- [stop](stop.md) - Stop VM/container
+- [info](info) - configuration
+- [start](start), [stop](stop)

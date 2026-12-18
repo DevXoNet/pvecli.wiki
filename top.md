@@ -5,26 +5,26 @@ Real-time monitoring of VMs and containers with live statistics and visual graph
 ## Usage
 
 ```bash
-# Start monitoring with default settings (2s refresh)
+# Start monitoring with default settings (5 s refresh, sorted by ID)
 pvecli top
 
 # Custom refresh interval
 pvecli top --interval 5
 
 # Sort by different metrics
-pvecli top --sort-by cpu    # Sort by CPU usage (default)
+pvecli top --sort-by cpu    # Sort by CPU usage
 pvecli top --sort-by mem    # Sort by memory usage
-pvecli top --sort-by disk   # Sort by disk I/O
-pvecli top --sort-by net    # Sort by network I/O
-pvecli top --sort-by id     # Sort by VM ID
+pvecli top --sort-by disk   # Sort by total disk I/O since guest start
+pvecli top --sort-by net    # Sort by total network I/O since guest start
+pvecli top --sort-by id     # Sort by VM ID (default)
 ```
 
 ## Parameters
 
 | Flag | Short | Type | Default | Description |
 |------|-------|------|---------|-------------|
-| `--interval` | `-i` | int | 2 | Refresh interval in seconds |
-| `--sort-by` | `-s` | string | cpu | Sort by: cpu, mem, disk, net, id |
+| `--interval` | `-i` | int | 5 | Refresh interval in seconds |
+| `--sort-by` | `-s` | string | id | Sort by: cpu, mem, disk, net, id |
 
 ## Display
 
@@ -54,18 +54,17 @@ VMs/CTs: 15 total, 12 running | Avg CPU: 25.3% | Total Memory: 48.5GB / 128GB (3
 | CPU | Visual bar graph of CPU usage |
 | MEMORY | Used/Total memory |
 | MEM% | Visual bar graph of memory usage |
-| DISK I/O | Read/Write disk I/O |
-| NET I/O | Download/Upload network traffic |
+| DISK I/O | Read/write rate per second |
+| NET I/O | Receive/send rate per second |
 
 ### Example Output
 
 ```
-ID    NAME           NODE    TYPE  STATUS  CPU%   CPU                    MEMORY           MEM%                   DISK I/O              NET I/O
-230   k8s-master     node04  VM    ✓ RUN   45.2   ████████░░ 45.2%      4.2GB/8.0GB      █████░░░░░ 52.5%      R:1.2GB W:850MB      ↓2.5GB ↑1.8GB
-500   web-server     node01  VM    ✓ RUN   12.5   ██░░░░░░░░ 12.5%      2.1GB/4.0GB      █████░░░░░ 52.5%      R:450MB W:120MB      ↓850MB ↑420MB
-502   db-primary     node02  VM    ✓ RUN   78.9   ███████░░░ 78.9%      15.2GB/16.0GB    █████████░ 95.0%      R:8.5GB W:6.2GB      ↓1.2GB ↑980MB
-105   nginx-proxy    node03  CT    ✓ RUN   5.2    █░░░░░░░░░ 5.2%       512MB/2.0GB      ██░░░░░░░░ 25.0%      R:85MB W:42MB        ↓450MB ↑320MB
-231   test-vm        node04  VM    ✗ STOP  -      -                     -                -                      -                    -
+ID    NAME           NODE    TYPE  STATUS  CPU%   CPU                    MEMORY           MEM%                   DISK I/O                NET I/O
+105   nginx-proxy    node03  CT    ✓ RUN   5.2    █░░░░░░░░░ 5.2%       512MB/2.0GB      ██░░░░░░░░ 25.0%      R:12KB/s W:40KB/s       ↓85KB/s ↑60KB/s
+230   k8s-master     node04  VM    ✓ RUN   45.2   ████████░░ 45.2%      4.2GB/8.0GB      █████░░░░░ 52.5%      R:1.2MB/s W:850KB/s     ↓2.5MB/s ↑1.8MB/s
+231   test-vm        node04  VM    ✗ STOP  -      -                     -                -                      -                       -
+500   web-server     node01  VM    ✓ RUN   12.5   ██░░░░░░░░ 12.5%      2.1GB/4.0GB      █████░░░░░ 52.5%      R:450KB/s W:120KB/s     ↓850KB/s ↑420KB/s
 ```
 
 ## Features
@@ -133,34 +132,31 @@ pvecli top --interval 1 --sort-by cpu
 
 ## Keyboard Controls
 
-- **Ctrl+C** - Exit monitoring
+- **q** or **Ctrl+C** - Exit monitoring
+
+`top` switches the terminal to cbreak mode with `stty -F /dev/tty` (GNU coreutils) and restores it on exit. It needs an interactive terminal.
 
 ## Notes
 
 ### Performance
-- Queries all nodes in cluster
-- Fetches stats for all VMs/containers
-- Network overhead depends on cluster size
+- One `GET /cluster/resources` request per refresh, whatever the cluster size
 - Recommended interval: 2-5 seconds
 
 ### Stopped VMs
 - Shown with status `✗ STOP`
-- No statistics displayed
-- Sorted to bottom of list
+- No rates displayed
+- Sorted like the other guests (by ID by default)
 
 ### Data Accuracy
-- Statistics are real-time from Proxmox
-- Disk/Network I/O are cumulative totals
-- CPU/Memory are current values
+- Values come from the Proxmox VE resource list, which is updated every few seconds
+- The disk and network columns show rates per second, computed from two refreshes (empty in the first one)
+- `--sort-by disk|net` sorts by the totals since the guest started, not by the current rate
+- CPU and memory are current values
 
 ## API Endpoints
 
 ```
-GET /api2/json/nodes
-GET /api2/json/nodes/{node}/qemu
-GET /api2/json/nodes/{node}/lxc
-GET /api2/json/nodes/{node}/qemu/{vmid}/status/current
-GET /api2/json/nodes/{node}/lxc/{vmid}/status/current
+GET /api2/json/cluster/resources
 ```
 
 ## Required Permissions
@@ -197,7 +193,7 @@ For large clusters, increase timeout in config or reduce refresh rate.
 
 ## See Also
 
-- [list](list.md) - List all VMs and containers
-- [info](info.md) - Detailed VM information
-- [status](status.md) - Quick status check
-- [cluster](cluster.md) - Cluster overview
+- [list](list) - List all VMs and containers
+- [info](info) - Detailed VM information
+- [status](status) - Quick status check
+- [cluster](cluster) - Cluster overview

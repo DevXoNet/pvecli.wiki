@@ -65,26 +65,22 @@ pvecli lxc templates NFStorage
 
 #### Output Example (Text)
 
-```
-No LXC templates found
-```
-
-or
-
-```json
-{
-  "count": 3,
-  "templates": [...]
-}
-```
+Text mode prints the same fields as `key: value` lines. Without templates the result is
+`message: No LXC templates found` and an empty `templates` list.
 
 ### lxc template
 
-Convert a container to a template. Proxmox VE 9.3 allows this for containers whose volumes are on LVM. Those templates support full clones, not linked clones.
+Convert a container to a template. Proxmox VE 9.3 added this for containers whose volumes are on
+(thick) LVM; such templates support full clones, not linked clones.
 
 ```bash
 pvecli lxc template 200
+pvecli -o json lxc template 200 --yes
 ```
+
+A template cannot be started, so the command asks first:
+`Convert container 200 into a template? This cannot be undone`. Without a terminal, or with
+`-o json`/`-o yaml`, it refuses unless `--yes` (`-y`) is given. Output: `Container 200 converted to template`.
 
 ### lxc resize
 
@@ -100,6 +96,11 @@ pvecli lxc resize 200 --disk mp0 --size +10G --timeout 300
 | `--disk` | Mount point (default: `rootfs`) |
 | `--size` | New size, for example `+5G` |
 | `--timeout` | Seconds to wait for the task (default: 300) |
+| `-y`, `--yes` | Do not ask for confirmation |
+
+A volume cannot be shrunk again, so the command asks first:
+`Resize rootfs of container 200 on node01 to +5G (a volume cannot be shrunk again)?`. Output:
+`container volume resized`. VM disks use [vm disk resize](disk).
 
 Guest configuration such as `features=nesting=1,mknod=1` is set with [guest config](guest). `mknod` is no longer experimental in Proxmox VE 9.3.
 
@@ -148,19 +149,51 @@ pveam download local debian-12-standard_12.2-1_amd64.tar.zst
 
 ## Creating Containers from Templates
 
-Once you have templates, create containers:
+### lxc create
 
 ```bash
-# Create container from template
-pct create 100 local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst \
-  --hostname ubuntu-container \
-  --memory 1024 \
-  --rootfs local-lvm:8 \
-  --net0 name=eth0,bridge=vmbr0,ip=dhcp
-
-# Start the container
-pvecli start 100
+pvecli lxc create <ctid> --ostemplate <volume> --storage <storage> [--node <node>] [flags]
 ```
+
+Creates a container and waits for the create task. Defaults:
+
+| Setting | Default | Change with |
+|---------|---------|-------------|
+| Privileges | **unprivileged** (`unprivileged=1`) | `--privileged` (needs `Sys.Modify` on `/`; pvecli prints a warning) |
+| Features | `nesting=1` for unprivileged containers, as the web UI sets it | `--features <list>` |
+| Root login | **SSH key**: the first of `~/.ssh/id_ed25519.pub`, `~/.ssh/id_ecdsa.pub`, `~/.ssh/id_rsa.pub` | `--ssh-public-key-file <file>` (repeatable), `--no-ssh-key` |
+| Root password | none | `--password-stdin` (first line of stdin, at least 5 characters) |
+| Root disk | `<storage>:8` (8 GiB) | `--disk-size <GiB>` |
+| Memory / swap / cores | 512 MiB / 512 MiB / 1 | `--memory`, `--swap`, `--cores` |
+| Network | `net0: name=eth0,bridge=vmbr0,ip=dhcp` | `--net` |
+
+Other flags: `--hostname`, `--pool`, `--tags`, `--start`, `--timeout` (default 600), `--no-wait`.
+
+`--node` is required when the cluster has more than one node. The command does not ask for
+confirmation (it only adds a container) and refuses, before sending anything, when:
+
+- the CTID is already used by a VM or container (`ID 210 is already used by a qemu on node node01`)
+- no public key is found and no password is given
+- a key file is a private key (`... is a private key; pass the public key (.pub) instead`) or a line
+  is not an OpenSSH public key; only public keys are ever sent
+- `--no-ssh-key` is given without `--password-stdin`
+
+```bash
+pvecli lxc create 210 --node node01 --storage local-lvm \
+  --ostemplate local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst --hostname web1
+pvecli lxc create 211 --node node01 --storage local-zfs \
+  --ostemplate local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst \
+  --ssh-public-key-file ~/.ssh/team.pub --disk-size 16 --memory 2048 --start
+printf '%s\n' "$ROOT_PW" | pvecli lxc create 212 --node node01 --storage local-lvm \
+  --ostemplate local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst --password-stdin
+```
+
+The password is never accepted as a flag, so it does not show up in the process list or the shell
+history. JSON output reports `unprivileged`, the number of `ssh_keys`, `password_set` (true/false,
+never the password) and `task_id`.
+
+Permissions: `VM.Allocate` on `/vms/<ctid>` (or the pool), `Datastore.AllocateSpace` on the storage;
+`Sys.Modify` on `/` for a privileged container.
 
 ## Use Cases
 

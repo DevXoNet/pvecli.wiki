@@ -1,85 +1,67 @@
 # stop
 
-Stop a running VM or container.
+Hard-stop a VM or container immediately, like pulling the power. Use [shutdown](shutdown) for a
+clean shutdown of the guest OS.
 
 ## Usage
 
 ```bash
-# Stop VM/container
-pvecli stop <vmid>
+pvecli stop <vmid/ctid> [flags]
+```
 
-# Examples
+## Flags
+
+| Flag | Description |
+|------|-------------|
+| `--timeout` | Seconds to wait for the stop task (default 120) |
+| `--no-wait` | Return as soon as the task is queued, without checking its result |
+| `-y`, `--yes` | Do not ask for confirmation |
+
+## Confirmation
+
+```
+[env prod @ pve1.example.com] Hard-stop qemu 230 on node04 (like pulling the power; use 'shutdown' for a clean stop)? [y/N]
+```
+
+Without a terminal, or with `-o json`/`-o yaml`, the command refuses unless `--yes` is given, and
+sends nothing.
+
+## Examples
+
+```bash
 pvecli stop 230
-pvecli stop 500
+pvecli -o json stop 230 --yes
 ```
 
 ## Output
 
 ```
-Stopping VM 230...
-VM 230 stopped successfully
+VM/CT 230 stopped successfully
 ```
 
-## API Endpoints
+With `--no-wait`: `Stop of VM/CT 230 queued (task UPID:...)`. A failed task is an error, exit status 1.
 
-```
-POST /api2/json/nodes/{node}/qemu/{vmid}/status/stop
-POST /api2/json/nodes/{node}/lxc/{vmid}/status/stop
-```
+## Errors
 
-## Features
-
-- Automatic node detection
-- Works with both VMs and containers
-- Graceful shutdown (ACPI shutdown for VMs)
-- Confirms successful stop
-
-## Examples
-
-### Stop multiple VMs
-```bash
-for vmid in 230 500 502; do
-  pvecli stop $vmid
-done
-```
-
-### Stop and verify
-```bash
-pvecli stop 230 && sleep 5 && pvecli status 230
-```
-
-### Conditional stop
-```bash
-if pvecli status 230 | grep -q "running"; then
-  pvecli stop 230
-fi
-```
-
-## Error Handling
-
-If VM/container is already stopped:
-```
-Error: VM is already stopped
-```
-
-If VM/container doesn't exist:
-```
-Error: VM 999 not found
-```
+| Message | Meaning |
+|---------|---------|
+| `instance 230 is not running` | Printed to stderr, exit status 1 |
+| `Instance 999 not found` | No guest with this ID |
+| `not confirmed: ...` | No terminal and no `--yes` |
 
 ## Notes
 
-- For VMs: Sends ACPI shutdown signal (graceful)
-- For containers: Stops the container gracefully
-- VM/container may take time to fully stop
-- Use `status` command to verify shutdown
+- Unsaved data in the guest is lost; file systems may need a check at the next boot.
+
+## API Endpoints
+
+- `POST /nodes/{node}/{qemu|lxc}/{vmid}/status/stop`
+- `GET /nodes/{node}/tasks/{upid}/status`
 
 ## Required Permissions
 
-- `VM.PowerMgmt` - Start/stop VMs and containers
+- `VM.PowerMgmt`
 
 ## See Also
 
-- [start](start.md) - Start VM/container
-- [status](status.md) - Check status
-- [info](info.md) - Detailed information
+- [shutdown](shutdown), [start](start), [status](status)

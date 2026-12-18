@@ -1,354 +1,173 @@
 # config
 
-Configure pvecli settings and manage multiple Proxmox cluster environments.
-
-## Overview
-
-The `config` command allows you to set up and manage multiple Proxmox cluster environments (prod, dev, staging, etc.) from a single configuration file. This enables seamless switching between different clusters using the `--env` flag.
+Set up the connection to one or more Proxmox VE clusters ("environments") and change global settings.
 
 ## Usage
 
 ```bash
-# Interactive configuration wizard (add/update environment)
-pvecli config
-
-# List all configured environments
-pvecli config list
+pvecli config                      # interactive wizard: add or update an environment
+pvecli config list                 # list environments
+pvecli config get [key]            # show settings (output_format, default_env, debug)
+pvecli config set <key> <value>    # change one of them
 ```
 
-## Configuration File
+## Configuration file
 
-**Location:** `~/.devxo/pve.yaml`
-
-### Multi-Cluster Configuration Format
+`~/.devxo/pve.yaml`. pvecli writes it with mode `600` (directory `700`) through a temporary file and
+rename, and warns on stderr when the file is readable by other users. It contains API secrets: never
+commit it.
 
 ```yaml
-# Multiple environments/clusters
 environments:
-  # Production cluster
   prod:
     api_url: "https://pve-prod.example.com:8006/api2/json"
-    token_id: "root@pam!prod-token"
-    token_secret: "your-prod-secret"
-    insecure_skip_verify: false
-  
-  # Development cluster
+    token_id: "automation@pve!cli"
+    token_secret: "<secret>"
+    insecure_skip_verify: false        # true disables TLS certificate checks (prints a warning)
+    ca_cert: ~/.devxo/pve-root-ca.pem  # optional: trust this CA (copy of /etc/pve/pve-root-ca.pem)
+    ssh_user: root                     # optional, default root
+    ssh_key_path: ~/.ssh/id_ed25519    # optional; default: first of ~/.ssh/id_rsa, id_ed25519, id_ecdsa
+    ssh_port: 22                       # optional
+    ssh_host_key_policy: strict        # optional: strict (default) or accept-new
   dev:
     api_url: "https://pve-dev.example.com:8006/api2/json"
-    token_id: "root@pam!dev-token"
-    token_secret: "your-dev-secret"
-    insecure_skip_verify: true
-  
-  # Staging cluster
-  staging:
-    api_url: "https://pve-staging.example.com:8006/api2/json"
-    token_id: "root@pam!staging-token"
-    token_secret: "your-staging-secret"
-    insecure_skip_verify: false
-
-# Default environment (used when --env flag is not specified)
+    token_id: "automation@pve!dev"
+    token_secret: "<secret>"
+    ca_cert: ~/.devxo/pve-dev-ca.pem
 default_env: prod
-
-# Global settings
-output_format: text
+output_format: text                    # text, json or yaml
 debug: false
 ```
 
-### Legacy Single-Cluster Format (Deprecated)
+### Global options
 
-For backward compatibility, the old format is still supported:
+| Option | Description | Default |
+|--------|-------------|---------|
+| `environments` | Map of environment name → settings | required |
+| `default_env` | Environment used without `--env` | see below |
+| `output_format` | `text`, `json` or `yaml` | `text` |
+| `debug` | Print API requests to stderr (form values are redacted) | `false` |
 
-```yaml
-api_url: "https://proxmox.example.com:8006/api2/json"
-token_id: "root@pam!cli"
-token_secret: "your-secret-here"
-insecure_skip_verify: false
-output_format: "text"
-```
+With a single environment, it is the default. With several environments and no `default_env`,
+the CLI does not pick one: every command fails with
+`2 environments are configured (lab, prod) and default_env is not set: pass --env <name> or run 'pvecli config set default_env <name>'`.
+`pvecli config list` then shows `Default environment: (not set; ...)`.
 
-This format is automatically converted to an environment named `default`.
+### Per-environment options
 
-## Configuration Options
+| Option | Description |
+|--------|-------------|
+| `api_url` | API URL, `https://<host>:8006/api2/json` (required) |
+| `token_id` | API token, `user@realm!tokenname` (required) |
+| `token_secret` | Token secret (required) |
+| `ca_cert` | PEM file with the CA that signed the API certificate; trusted in addition to the system CAs |
+| `insecure_skip_verify` | Skip TLS verification. Only for trusted test networks; prefer `ca_cert` |
+| `ssh_user`, `ssh_key_path`, `ssh_port` | SSH settings for `cluster update` and `console` |
+| `ssh_host_key_policy` | `strict` (default): hosts not in `~/.ssh/known_hosts` are refused. `accept-new`: record an unknown host key on first use. A **changed** key is refused with both. Any other value is an error |
+| `ssh_strict_host_key` | Old 1.x setting. Still read so old files load, but it has no effect: strict checking is the default now |
 
-### Global Options
+Paths (`ssh_key_path`, `ca_cert`) may start with `~` or `~user` and may contain environment
+variables (`$HOME`, `${XDG_CONFIG_HOME}`).
 
-| Option | Type | Description | Default |
-|--------|------|-------------|---------|
-| `environments` | map | Map of environment configurations | Required |
-| `default_env` | string | Default environment name | First environment |
-| `output_format` | string | Output format (text/json/yaml) | `text` |
-| `debug` | bool | Enable debug mode | `false` |
+There is no configuration through environment variables, except that `HTTPS_PROXY`/`NO_PROXY` are
+honoured for API requests. pvecli warns on stderr when `api_url` uses plain `http://` (except for the
+local host), and when certificate checks are off while a proxy is in use.
 
-### Per-Environment Options
+See [Home](Home#ssh-host-keys) for adding SSH host keys safely.
 
-| Option | Type | Description | Default |
-|--------|------|-------------|---------|
-| `api_url` | string | Proxmox API URL | Required |
-| `token_id` | string | API token ID | Required |
-| `token_secret` | string | API token secret | Required |
-| `insecure_skip_verify` | bool | Skip TLS verification | `false` |
+### Legacy single-cluster format
 
-## Commands
+A file without `environments` but with top-level `api_url`, `token_id` and `token_secret` (pvecli 1.x)
+still loads. It is read as one environment named `default`; the file itself is not rewritten. To
+use SSH settings, `ca_cert` or several clusters, convert it to the format above.
 
-### Interactive Configuration
-
-Add or update an environment using the interactive wizard:
+## Interactive wizard
 
 ```bash
 pvecli config
 ```
 
-**Prompts:**
-1. **Environment name** - Name for this cluster (e.g., `prod`, `dev`, `staging`)
-2. **API URL** - Proxmox API endpoint
-3. **Token ID** - API token identifier (format: `user@realm!tokenid`)
-4. **Token Secret** - API token secret
-5. **Skip SSL verification** - Whether to skip TLS certificate verification
-6. **Set as default** - Whether to make this the default environment
+It asks for:
 
-**Example session:**
-```
-=== Proxmox CLI Configuration ===
+1. Environment name (an existing name asks `Overwrite? (yes/no)`)
+2. API URL. A bare IP or host name becomes `https://<host>:8006/api2/json`
+3. Token ID and Token secret (the secret is not echoed)
+4. CA certificate file (optional)
+5. `Skip TLS certificate verification? Only for trusted networks (yes/no, default: no)`
+6. SSH user, key path and port (optional)
+7. Whether the new environment becomes the default (the first one always does)
+8. Output format, for the first environment
 
-Environment name (e.g., prod, dev, staging): prod
-API URL (e.g. https://proxmox.example.com:8006/api2/json): https://pve-prod.example.com:8006/api2/json
-Token ID (e.g. root@pam!mytoken): root@pam!prod-token
-Token Secret: ********************************
-Skip SSL verification (yes/no, default: no): no
+`ssh_host_key_policy` is not asked; add it to the file if you need `accept-new`.
 
-Setting 'prod' as default environment.
+## config list
 
-✓ Configuration saved successfully to ~/.devxo/pve.yaml
-✓ Environment 'prod' configured
-
-Use: pvecli --env prod <command>
-Or simply: pvecli <command> (default environment)
-```
-
-### List Environments
-
-View all configured environments:
-
-```bash
-pvecli config list
-```
-
-**Output:**
 ```
 === Configured Environments ===
 
 • prod (default)
   API URL: https://pve-prod.example.com:8006/api2/json
-  Token ID: root@pam!prod-token
+  Token ID: automation@pve!cli
 
 • dev
   API URL: https://pve-dev.example.com:8006/api2/json
-  Token ID: root@pam!dev-token
-
-• staging
-  API URL: https://pve-staging.example.com:8006/api2/json
-  Token ID: root@pam!staging-token
+  Token ID: automation@pve!dev
 
 Default environment: prod
 Output format: text
 ```
 
-## Using Multiple Environments
+Secrets are never printed.
 
-### Default Environment
-
-Commands without `--env` flag use the default environment:
+## config get / set
 
 ```bash
-# Uses default environment (prod)
-pvecli list
-pvecli start 100
-pvecli cluster
+pvecli config get                    # all three settings
+pvecli config get default_env
+pvecli config set default_env dev
+pvecli config set output_format json
+pvecli config set debug false
 ```
 
-### Specific Environment
+Keys: `output_format`, `default_env`, `debug`. `default_env` must name an existing environment.
 
-Use `--env` or `-e` flag to target a specific environment:
+## Choosing an environment
 
 ```bash
-# Production cluster
-pvecli --env prod list
-pvecli -e prod start 100
-
-# Development cluster
+pvecli list                       # default_env
 pvecli --env dev list
-pvecli -e dev stop 200
-
-# Staging cluster
-pvecli --env staging list
-pvecli -e staging migrate 100 node02
+pvecli -e staging vm migrate 100 --target node02
+pvecli -o json -e prod cluster
 ```
 
-## Examples
+`--output`/`-o` overrides `output_format` for one command. Every confirmation question names the
+environment and the API host, e.g. `[env prod @ pve-prod.example.com] Hard-stop ...? [y/N]`, so
+you can see which cluster a destructive command is about to change.
 
-### Setting Up Multiple Clusters
+## Security
 
-```bash
-# Configure production cluster
-pvecli config
-# Enter: prod, https://pve-prod.example.com:8006/api2/json, credentials...
-
-# Configure development cluster
-pvecli config
-# Enter: dev, https://pve-dev.example.com:8006/api2/json, credentials...
-
-# Configure staging cluster
-pvecli config
-# Enter: staging, https://pve-staging.example.com:8006/api2/json, credentials...
-
-# List all environments
-pvecli config list
-```
-
-### Working with Different Environments
-
-```bash
-# List VMs in production
-pvecli -e prod list
-
-# Start VM in development
-pvecli -e dev start 100
-
-# Check cluster status in staging
-pvecli -e staging cluster
-
-# Migrate VM in production
-pvecli -e prod migrate 200 node02
-
-# Create backup in development
-pvecli -e dev backup create 100
-```
-
-### Updating an Existing Environment
-
-```bash
-# Run config command
-pvecli config
-
-# Enter existing environment name
-Environment name: prod
-
-# Confirm overwrite
-Environment 'prod' already exists. Overwrite? (yes/no): yes
-
-# Enter new credentials...
-```
-
-## Output Formats
-
-Available formats:
-- `text` - Default, human-readable tables and summaries
-- `json` - Structured output for scripts and automation
-- `yaml` - Structured YAML output
-
-Set the persistent default in the configuration:
-
-```yaml
-output_format: text
-```
-
-Override it for one command with the global `--output`/`-o` flag:
-
-```bash
-pvecli cluster -o json
-pvecli ceph status --output yaml
-```
-
-The command-line flag has higher priority than `output_format`.
-
-## Security Best Practices
-
-### File Permissions
-- The configuration file is created and rewritten with `0600` permissions (owner read/write only), including existing files with broader permissions
-- Contains sensitive API credentials
-- Never commit `~/.devxo/pve.yaml` to version control
-
-### Token Management
-- Create separate API tokens for each environment
-- Use least-privilege principle - grant only necessary permissions
-- Rotate tokens regularly
-- Use `insecure_skip_verify: false` in production
-
-### Environment Isolation
-- Use different tokens for prod/dev/staging
-- Consider using different Proxmox users per environment
-- Enable privilege separation for non-admin tokens
+- Use a separate API token per environment, with privilege separation and only the permissions
+  that you need.
+- Keep `insecure_skip_verify: false`; use `ca_cert` for the self-signed Proxmox VE CA.
+- Rotate tokens regularly.
 
 ## Troubleshooting
 
-### Configuration File Not Found
-
-```bash
-Error: read ~/.devxo/pve.yaml: no such file or directory
-```
-
-**Solution:** Run `pvecli config` to create initial configuration.
-
-### Environment Not Found
-
-```bash
-Error: environment 'prod' not found in config
-```
-
-**Solution:** 
-1. Check available environments: `pvecli config list`
-2. Add missing environment: `pvecli config`
-
-### Invalid Configuration Format
-
-```bash
-Error: parse yaml: yaml: unmarshal errors
-```
-
-**Solution:** 
-1. Check YAML syntax in `~/.devxo/pve.yaml`
-2. Refer to [config.example.yaml](../config.example.yaml) for correct format
-3. Backup and recreate: `pvecli config`
-
-### Permission Denied
-
-```bash
-Error: create config file: permission denied
-```
-
-**Solution:** Ensure `~/.devxo/` directory is writable by your user.
-
-## Migration from Legacy Format
-
-If you have an existing single-cluster configuration, it will be automatically converted to the new format with environment name `default`:
-
-**Old format:**
-```yaml
-api_url: "https://proxmox.example.com:8006/api2/json"
-token_id: "root@pam!cli"
-token_secret: "secret"
-```
-
-**Automatically becomes:**
-```yaml
-environments:
-  default:
-    api_url: "https://proxmox.example.com:8006/api2/json"
-    token_id: "root@pam!cli"
-    token_secret: "secret"
-default_env: default
-```
+| Error | Fix |
+|-------|-----|
+| `read /root/.devxo/pve.yaml: no such file or directory` | Run `pvecli config` |
+| `environment 'prod' not found in config` | Check `pvecli config list` |
+| `no environments configured in ...` | The file has no `environments` and no legacy fields |
+| `parse yaml: ...` | Fix the YAML syntax |
+| `ssh_host_key_policy "..." is not valid; use "strict" (default) or "accept-new"` | Fix the value |
+| `invalid output format "..." (must be text, json, or yaml)` | Fix `output_format` or `-o` |
 
 ## Required Permissions
 
-No special Proxmox permissions required for configuration management - it's a local operation.
-
-For API token creation, you need:
-- Access to Proxmox Web UI
-- Permission to create API tokens (typically admin/root)
+None in Proxmox VE: configuration is local. Creating an API token needs access to
+Datacenter → Permissions → API Tokens.
 
 ## See Also
 
-- [README](../README.md) - Getting started guide
-- [config.example.yaml](../config.example.yaml) - Example configuration file
-- [Multi-Cluster Guide](../MULTI_CLUSTER.md) - Detailed multi-cluster setup guide
+- [Home](Home) - installation, SSH host keys, confirmations
+- [cluster-update](cluster-update), [console](console) - use the SSH settings

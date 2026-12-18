@@ -1,161 +1,103 @@
-# migrate
+# vm migrate
 
 Migrate a VM or container to another node in the cluster.
 
 ## Usage
 
 ```bash
-pvecli migrate <vmid> --target <node> [flags]
+pvecli vm migrate <vmid/ctid> --target <node> [flags]
 ```
 
-## Description
-
-Migrates a running or stopped VM or container from one node to another within the Proxmox cluster. Supports both offline and online (live) migration. The command automatically detects the current node and instance type.
+The command lives under `vm`, but it also migrates containers. The current node and the guest type are found automatically.
 
 ## Flags
 
-- `--target <node>` - Target node name (required)
-- `--online` - Perform live (online) migration (default: false)
-- `--wait` - Wait for the migration task to complete (default: false)
-- `--timeout <seconds>` - Wait timeout in seconds when `--wait` is set (default: 600)
-- `--skip-config-check` - Skip the Proxmox VE 9.3 check that the target can parse the guest configuration. Settings the target does not understand can be dropped.
-- `--with-conntrack-state` - Migrate conntrack entries for a running VM. Ignored for containers.
+| Flag | Description |
+|------|-------------|
+| `--target <node>` | Target node (required) |
+| `--online` | Live migration of a running VM |
+| `--restart` | Containers: stop a running container, migrate it and start it again (containers cannot be migrated live) |
+| `--wait` | Wait until the migration task finishes (default: return when the task is queued) |
+| `--timeout <seconds>` | Seconds to wait with `--wait` (default 600) |
+| `--skip-config-check` | Skip the Proxmox VE 9.3 check that the target can parse the guest configuration. Settings the target does not understand can be dropped. |
+| `--with-conntrack-state` | Migrate conntrack entries of a running VM |
+| `-y`, `--yes` | Do not ask for confirmation |
 
-For an HA-managed guest, `ha migrate` sends the same two 9.3 options to the HA manager. See [ha](ha).
+For an HA-managed guest, use `ha migrate`, which passes the same two 9.3 options to the HA manager. See [ha](ha).
+
+## Confirmation
+
+The command asks before it sends anything, for example:
+
+```
+[env prod @ pve1.example.com] Migrate qemu 230 from node04 to node02? [y/N]
+```
+
+With `--restart` the question says that the container is stopped and started again. Without a terminal, or with `-o json`/`-o yaml`, the command refuses unless `--yes` is given. Nothing is sent in that case.
+
+## Checks before migrating
+
+The command refuses, without sending the migration request, when:
+
+- the guest is already on the target node: `qemu 230 is already on node node02`
+- the target is not a cluster node: `target node "node9" is not part of the cluster`
+- a VM is running and `--online` is missing: `VM 230 is running: add --online for a live migration, or shut it down first`
+- a container is running and `--restart` is missing: `container 100 is running: add --restart (it is stopped, moved and started again), or shut it down first`
 
 ## Examples
 
-### Offline migration
+### Stopped VM, wait for the result
 
 ```bash
-pvecli migrate 230 --target node02 --wait
+pvecli vm migrate 230 --target node02 --wait
 ```
 
-**Output:**
 ```
-Migrating vm/230 from node04 to node02 (online=false) ...
-Task started: UPID:node04:00001234:00000000:00000000:qmmigrate:230:root@pam:
+Migrating qemu/230 from node04 to node02 (online=false) ...
+Task started: UPID:node04:...:qmigrate:230:root@pam:
 Waiting for migration to complete...
-✓ Migration completed successfully
+Migration completed successfully
 ```
 
-### Online (live) migration
+### Running VM, live
 
 ```bash
-pvecli migrate 230 --target node02 --online --with-conntrack-state
-pvecli migrate 230 --target node02 --skip-config-check
+pvecli vm migrate 230 --target node02 --online --with-conntrack-state --wait
 ```
 
-**Output:**
-```
-Migrating vm/230 from node04 to node02 (online=true) ...
-Task started: UPID:node04:00001234:00000000:00000000:qmmigrate:230:root@pam:
-Waiting for migration to complete...
-✓ Migration completed successfully
-```
-
-### Migrate without waiting
+### Running container
 
 ```bash
-pvecli migrate 230 --target node02 --wait=false
+pvecli vm migrate 100 --target node03 --restart --wait
 ```
 
-**Output:**
-```
-Migrating vm/230 from node04 to node02 (online=false) ...
-Task started: UPID:node04:00001234:00000000:00000000:qmmigrate:230:root@pam:
-Hint: use --wait to wait for completion
-```
-
-### Migrate container
+### Automation
 
 ```bash
-pvecli migrate 100 --target node03
+pvecli -o json vm migrate 230 --target node02 --online --wait --yes
 ```
 
-**Output:**
-```
-Migrating lxc/100 from node01 to node03 (online=false) ...
-Task started: UPID:node01:00005678:00000000:00000000:vzmigrate:100:root@pam:
-Waiting for migration to complete...
-✓ Migration completed successfully
-```
+Without `--wait`, the command returns when the task is queued and prints `Hint: use --wait to wait for completion`. Follow the task with `pvecli task wait <upid>`.
 
-## Migration Types
-
-### Offline Migration (default)
-- VM/container is stopped during migration
-- Faster and more reliable
-- Recommended for most use cases
-- No service interruption if properly scheduled
-
-### Online Migration (--online)
-- VM/container continues running during migration
-- Minimal downtime (usually < 1 second)
-- Requires shared storage
-- Only works for running instances
-- More resource intensive
-
-## Behavior
-
-- Automatically detects source node and instance type
-- Validates target node exists in cluster
-- Creates migration task and monitors progress
-- Returns success/failure status
-- Supports both VMs (QEMU) and containers (LXC)
-
-## Use Cases
-
-1. **Load balancing** - Distribute VMs across cluster nodes
-2. **Maintenance** - Move VMs before node maintenance
-3. **Resource optimization** - Move VMs to nodes with more resources
-4. **High availability** - Relocate VMs from failing nodes
-5. **Storage migration** - Move VMs to different storage
-
-## API Endpoints
-
-- `POST /nodes/{node}/qemu/{vmid}/migrate` - Migrate VM
-- `POST /nodes/{node}/lxc/{vmid}/migrate` - Migrate container
-- `GET /nodes/{node}/tasks/{upid}/status` - Check task status
-
-## Error Handling
-
-If target node doesn't exist:
-```
-Error: target node not found
-```
-
-If VM/container doesn't exist:
-```
-Error: VM 999 not found
-```
-
-If migration fails:
-```
-Error: migration failed: insufficient resources on target node
-```
+A failed task is an error (exit status 1) and includes the reason from the task log, for example `migration failed: ...`.
 
 ## Notes
 
-- Online migration requires:
-  - Shared storage between nodes
-  - Instance must be running
-  - Sufficient resources on target node
-- Offline migration works with local storage
-- Migration time depends on:
-  - VM/container size
-  - Network speed
-  - Storage performance
-  - Migration type (online/offline)
+- Proxmox VE checks live migration with local disks and the other storage requirements. pvecli reports its answer.
+- Migration time depends on guest size, network and storage.
+
+## API Endpoints
+
+- `POST /nodes/{node}/qemu/{vmid}/migrate`, `POST /nodes/{node}/lxc/{vmid}/migrate`
+- `GET /nodes/{node}/qemu/{vmid}/migrate`: preconditions
+- `GET /nodes/{node}/tasks/{upid}/status`
 
 ## Required Permissions
 
-- `VM.Migrate` - Migrate VMs and containers
-- `VM.Allocate` - Allocate resources on target node
+- `VM.Migrate` on the guest
 
 ## See Also
 
-- [info](info.md) - View VM/container details
-- [status](status.md) - Check instance status
-- [cluster](cluster.md) - View cluster information
-- [task](task.md) - Monitor task progress
+- [ha](ha) - `ha migrate` for HA-managed guests
+- [task](task) - follow tasks
+- [info](info), [status](status)

@@ -1,121 +1,76 @@
 # shutdown
 
-Shutdown a VM or container gracefully.
+Shut a VM or container down cleanly: the guest OS is asked to power off (ACPI for VMs, or the guest
+agent when it is enabled).
 
 ## Usage
 
 ```bash
-pvecli shutdown <vmid> [flags]
+pvecli shutdown <vmid/ctid> [flags]
 ```
-
-## Description
-
-Shuts down a running VM or container gracefully. The command sends a shutdown signal to the guest OS and waits for it to power off. Use --force flag for immediate hard stop.
 
 ## Flags
 
-- `--force` - Force shutdown (hard stop, equivalent to pulling power)
+| Flag | Description |
+|------|-------------|
+| `--timeout` | Seconds to wait for the shutdown (default 300) |
+| `--force` | If the guest has not shut down when the timeout expires, stop it (Proxmox VE `forceStop`) |
+| `--no-wait` | Return as soon as the task is queued, without checking its result |
+| `-y`, `--yes` | Do not ask for confirmation |
+
+`--force` does **not** stop the guest immediately. It only applies when the clean shutdown times out.
+For an immediate hard stop use [stop](stop).
+
+## Confirmation
+
+```
+[env prod @ pve1.example.com] Shut down qemu 230 on node04? [y/N]
+```
+
+Without a terminal, or with `-o json`/`-o yaml`, the command refuses unless `--yes` is given, and
+sends nothing.
 
 ## Examples
 
-### Graceful shutdown
-
 ```bash
 pvecli shutdown 230
+pvecli shutdown 230 --timeout 600 --force
+pvecli -o json shutdown 230 --yes
 ```
 
-**Output (JSON):**
+## Output
+
+```
+Instance 230 shut down
+Instance 230 shut down (forced stop after the timeout)     # with --force
+```
+
+JSON:
+
 ```json
 {
-  "vmid": "230",
-  "node": "node04",
-  "type": "vm",
   "action": "shutdown",
   "force": false,
-  "status": "success"
-}
-```
-
-### Force shutdown
-
-```bash
-pvecli shutdown 230 --force
-```
-
-**Output (JSON):**
-```json
-{
-  "vmid": "230",
+  "message": "Instance 230 shut down",
   "node": "node04",
-  "type": "vm",
-  "action": "shutdown",
-  "force": true,
-  "status": "success"
+  "status": "success",
+  "type": "qemu",
+  "vmid": "230"
 }
 ```
 
-## Output Formats
-
-### JSON Format
-```json
-{
-  "vmid": "230",
-  "node": "node04",
-  "type": "vm",
-  "action": "shutdown",
-  "force": false,
-  "status": "success"
-}
-```
-
-### YAML Format
-```yaml
-vmid: "230"
-node: node04
-type: vm
-action: shutdown
-force: false
-status: success
-```
-
-### Text Format
-```
-Instance 230 shutdown gracefully
-```
-
-Or with --force:
-```
-Instance 230 forcefully shutdown
-```
-
-## Behavior
-
-### Graceful Shutdown (default)
-- Sends ACPI shutdown signal to guest OS
-- Guest OS performs clean shutdown
-- Waits for guest to power off
-- Recommended for production use
-
-### Force Shutdown (--force)
-- Immediately stops the VM/container
-- Equivalent to pulling the power cord
-- May cause data corruption
-- Use only when graceful shutdown fails
-
-## Use Cases
-
-1. **Maintenance** - Shutdown before hardware maintenance
-2. **Resource management** - Free up resources
-3. **Emergency** - Force shutdown unresponsive instances
-4. **Automation** - Scheduled shutdowns
+If the guest does not power off in time (and `--force` is not given), the result is an error
+`shutdown of 230 did not complete: ...`, exit status 1.
 
 ## API Endpoints
 
-- `POST /nodes/{node}/qemu/{vmid}/status/shutdown` - Shutdown VM
-- `POST /nodes/{node}/lxc/{vmid}/status/shutdown` - Shutdown container
+- `POST /nodes/{node}/{qemu|lxc}/{vmid}/status/shutdown`
+- `GET /nodes/{node}/tasks/{upid}/status`
+
+## Required Permissions
+
+- `VM.PowerMgmt`
 
 ## See Also
 
-- [reboot](reboot.md) - Reboot instance
-- [start](start.md) - Start instance
-- [stop](stop.md) - Stop instance (alias for force shutdown)
+- [stop](stop), [reboot](reboot), [start](start)

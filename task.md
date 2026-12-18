@@ -1,247 +1,115 @@
 # task
 
-Manage and monitor Proxmox tasks (backup, migration, reboot, etc.).
+Follow Proxmox VE tasks (backup, migration, start, clone, ...). Commands that start a task wait for it
+by default and print its UPID with `--no-wait` or in JSON as `task_id`. Use these commands to
+follow it later.
 
 ## Usage
 
 ```bash
-pvecli task list [flags]
+pvecli task list [--limit <n>] [--node <node>]
 pvecli task status <upid>
-pvecli task log <upid>
+pvecli task log <upid> [--lines <n>]
 pvecli task wait <upid>
 ```
 
-## Description
+Always put the UPID in single quotes: it contains `!` (for API tokens), which the shell would expand.
 
-The task command provides tools to monitor and manage asynchronous tasks in Proxmox. Tasks are created by operations like backup, migration, reboot, and other long-running operations.
+## task list
 
-## Commands
+| Flag | Description |
+|------|-------------|
+| `--limit` | Maximum number of tasks (default 50) |
+| `--node` | Only this node |
 
-### task list
+Without `--node`, the tasks of all nodes are merged, newest first. When a node does not answer, the
+tasks of the other nodes are still printed, stderr names the missing node
+(`Warning: the task list is incomplete: N node(s) could not be read`) and the exit status is **1**.
 
-List recent tasks from all nodes or a specific node.
+Text output is a table with local start times:
+
+```
+START                NODE    TYPE      ID   USER                STATUS   UPID
+2026-11-06 14:45:00  node04  qmreboot  230  root@pam!pvecli     OK       UPID:node04:...:
+```
+
+`STATUS` is `running` while the task has no end time, otherwise its exit status. JSON (`-o json`) has
+the raw Proxmox VE fields: `upid`, `node`, `type`, `id`, `user`, `starttime`, `endtime`, `status`.
+
+## task status
 
 ```bash
-pvecli task list
-pvecli task list --limit 10
-pvecli task list --node node04
+pvecli -o json task status 'UPID:node04:001B2849:0211CDCC:690CB7B8:qmreboot:230:root@pam!pvecli:'
 ```
 
-**Flags:**
-- `--limit, -l` - Number of tasks to show (default: 5)
-- `--node, -n` - Filter by specific node
-
-**Output (JSON):**
-```json
-[
-  {
-    "upid": "UPID:node04:001B2849:0211CDCC:690CB7B8:qmreboot:230:root@pam!pvecli:",
-    "type": "qmreboot",
-    "status": "stopped",
-    "node": "node04",
-    "user": "root@pam",
-    "starttime": 1762441144,
-    "endtime": 1762441145,
-    "exitstatus": "OK"
-  }
-]
-```
-
-### task status
-
-Get the current status of a task by its UPID.
-
-```bash
-pvecli task status 'UPID:node04:001B2849:0211CDCC:690CB7B8:qmreboot:230:root@pam!pvecli:'
-```
-
-**Important:** Use single quotes around the UPID to prevent shell interpretation of special characters.
-
-**Output (JSON):**
 ```json
 {
   "exitstatus": "OK",
   "id": "230",
   "node": "node04",
-  "pid": 1779785,
-  "pstart": 34721228,
   "starttime": 1762441144,
   "status": "stopped",
-  "tokenid": "pvecli",
   "type": "qmreboot",
-  "upid": "UPID:node04:001B2849:0211CDCC:690CB7B8:qmreboot:230:root@pam!pvecli:",
+  "upid": "UPID:node04:...",
   "user": "root@pam"
 }
 ```
 
-### task log
+`status` is `running` or `stopped`. When stopped, `exitstatus` is `OK`, `WARNINGS: n` or an error
+text.
 
-Get the log output of a task.
+## task log
 
-```bash
-pvecli task log 'UPID:node04:001B2849:0211CDCC:690CB7B8:qmreboot:230:root@pam!pvecli:'
-pvecli task log 'UPID:...' --lines 50
-```
+| Flag | Description |
+|------|-------------|
+| `--lines` | Number of lines (default 50; `0` = all) |
 
-**Flags:**
-- `--lines, -n` - Number of lines to show (0 = all, default: 0)
+The output contains `upid` and `log` (a list of lines).
 
-**Output (Text format):**
-```
-starting qemu
-QEMU[230]: starting VM
-...
-```
+## task wait
 
-### task wait
+Polls the task every 2 seconds until it stops. On success it prints `Task completed successfully`
+(exit status 0). A task that ends with `WARNINGS: n` did its work: it prints
+`Task completed with warnings` (exit status 0, JSON field `warnings`) and the `WARN:` lines of the task
+log on stderr. The same applies to every command that waits for a task. If the task fails, it prints the task status and the error
+`task failed with exit status: <status>` (exit status 1).
 
-Wait for a task to complete and return its final status.
-
-```bash
-pvecli task wait 'UPID:node04:001B2849:0211CDCC:690CB7B8:qmreboot:230:root@pam!pvecli:'
-```
-
-This command blocks until the task completes and returns the final status.
-
-**Output (Text format):**
-```
-Task completed successfully
-```
-
-Or if failed:
-```
-Task failed with exit status: ERROR
-```
-
-## UPID Format
-
-UPID (Unique Process ID) format:
-```
-UPID:node:PID:PSTART:STARTTIME:TYPE:ID:USER:
-```
-
-Example:
-```
-UPID:node04:001B2849:0211CDCC:690CB7B8:qmreboot:230:root@pam!pvecli:
-```
-
-Components:
-- `node` - Node name (e.g., node04)
-- `PID` - Process ID
-- `PSTART` - Process start counter
-- `STARTTIME` - Unix timestamp
-- `TYPE` - Task type (vzdump, qmreboot, migrate, etc.)
-- `ID` - Resource ID (VMID)
-- `USER` - User who started the task
-
-## Shell Quoting
-
-Always use single quotes when passing UPID as argument to prevent shell interpretation:
+`--timeout <seconds>` limits the wait: after that time it fails with
+`task is still running after N seconds (it was not stopped); wait again with: pvecli task wait <upid>`
+(exit status 1). The task itself keeps running on the node. Without `--timeout` (or with `0`) it
+waits until the task ends.
 
 ```bash
-# Correct
-pvecli task status 'UPID:node04:...:root@pam!pvecli:'
-
-# Wrong (will fail in zsh/bash)
-pvecli task status UPID:node04:...:root@pam!pvecli:
+pvecli task wait "$UPID" --timeout 1800
 ```
 
-The exclamation mark (!) is a special character in most shells and must be quoted.
+## UPID format
 
-## Task Types
-
-Common task types:
-- `vzdump` - Backup operation
-- `qmreboot` - VM reboot
-- `qmstart` - VM start
-- `qmstop` - VM stop
-- `qmshutdown` - VM shutdown
-- `qmmigrate` - VM migration
-- `qmclone` - VM clone
-- `vzmigrate` - Container migration
-
-## Output Formats
-
-All task commands respect the configured output format.
-
-### JSON Format
-```json
-{
-  "status": "stopped",
-  "exitstatus": "OK",
-  "upid": "UPID:..."
-}
+```
+UPID:<node>:<pid>:<pstart>:<starttime>:<type>:<id>:<user>:
 ```
 
-### YAML Format
-```yaml
-status: stopped
-exitstatus: OK
-upid: UPID:...
-```
+The node is taken from the UPID; an invalid value gives `invalid UPID format`.
 
-### Text Format
-```
-Task: UPID:...
-Status: stopped
-Exit Status: OK
-```
-
-## Examples
-
-### Monitor a backup task
+## Example: start a backup and follow it
 
 ```bash
-# Start backup
-pvecli snapshot 230 --pbs
-
-# Output shows task ID
-{
-  "task_id": "UPID:node04:001B0C7C:020FBD99:690CB26F:vzdump:230:root@pam!pvecli:",
-  ...
-}
-
-# Check status
-pvecli task status 'UPID:node04:001B0C7C:020FBD99:690CB26F:vzdump:230:root@pam!pvecli:'
-
-# View log
-pvecli task log 'UPID:node04:001B0C7C:020FBD99:690CB26F:vzdump:230:root@pam!pvecli:'
-
-# Wait for completion
-pvecli task wait 'UPID:node04:001B0C7C:020FBD99:690CB26F:vzdump:230:root@pam!pvecli:'
+UPID=$(pvecli -o json backup create --vmid 230 --storage PBS_HomeLAB --no-wait | jq -r .task_id)
+pvecli task status "$UPID"
+pvecli task log "$UPID" --lines 0
+pvecli task wait "$UPID"
 ```
-
-### List recent tasks
-
-```bash
-# Show last 5 tasks (default)
-pvecli task list
-
-# Show last 20 tasks
-pvecli task list --limit 20
-
-# Show tasks from specific node
-pvecli task list --node node04
-
-# Show tasks in YAML format
-pvecli task list --limit 10
-```
-
-## Use Cases
-
-1. **Monitor backup progress** - Check if backup completed successfully
-2. **Debug failed operations** - View logs of failed tasks
-3. **Track cluster activity** - See what operations are running
-4. **Automation** - Wait for task completion in scripts
 
 ## API Endpoints
 
-- `GET /nodes/{node}/tasks` - List tasks
-- `GET /nodes/{node}/tasks/{upid}/status` - Get task status
-- `GET /nodes/{node}/tasks/{upid}/log` - Get task log
+- `GET /nodes`, `GET /nodes/{node}/tasks`
+- `GET /nodes/{node}/tasks/{upid}/status`
+- `GET /nodes/{node}/tasks/{upid}/log`
+
+## Required Permissions
+
+- `Sys.Audit` on the node for tasks of other users; your own tasks are always visible
 
 ## See Also
 
-- [snapshot](snapshot.md) - Create backups (returns task ID)
-- [migrate](migrate.md) - Migrate VMs (returns task ID)
-- [clone](clone.md) - Clone VMs (returns task ID)
+- [backup](backup), [migrate](migrate), [clone](clone)

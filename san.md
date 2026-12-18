@@ -14,7 +14,7 @@ pvecli san nvmeof scan --portal 10.0.0.1
 pvecli san multipath list
 ```
 
-`--node` selects the node. When it is omitted, the first online node is used. `san status` and the multipath commands are cluster-wide.
+`--node` selects the node for `luns`, `iscsi` and the `nvmeof` commands. When it is omitted, the first online node is used. `san status` and the multipath commands are cluster-wide: they still accept `--node` for old scripts, but it has no effect and prints a deprecation notice.
 
 ## Status and LUNs
 
@@ -64,6 +64,20 @@ pvecli san multipath overrides --set "$(cat multipath-overrides.conf)"
 | `--delete` | Settings to unset on `set` |
 | `--set` | Replacement `multipath.conf` override sections. Omit it to read the current sections |
 
+## Confirmation
+
+The multipath write commands act on every node, so they ask first:
+
+| Command | Question |
+|---------|----------|
+| `san multipath add` | `Put device <wwid> under multipath on every node?` |
+| `san multipath set` | `Change the multipath settings of <wwid> (alias, paths-expected)?` |
+| `san multipath delete` | `Remove multipath entry <wwid>?` |
+| `san multipath overrides --set` | `Replace the cluster-wide multipath overrides?` |
+
+Without a terminal, or with `-o json`/`-o yaml`, they refuse unless `--yes` (`-y`) is given.
+`san multipath overrides` without `--set` only reads. `san nvmeof scan` only discovers and changes nothing.
+
 ## API endpoints
 
 ```text
@@ -80,6 +94,11 @@ DELETE /api2/json/cluster/multipath/wwid/{wwid}
 GET    /api2/json/cluster/multipath/overrides
 PUT    /api2/json/cluster/multipath/overrides
 ```
+
+## Required permissions
+
+- `san status`: `Sys.Audit` on `/` or `Datastore.Allocate` on `/storage`
+- `san multipath` changes: `Sys.Modify` on `/`
 
 ## See also
 

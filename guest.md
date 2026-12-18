@@ -35,8 +35,22 @@ Restore a VM from a `.vma` archive or a container from a backup or template. Whe
 ```bash
 pvecli guest restore 230 --archive /mnt/backup/vzdump-qemu-230.vma.zst --storage local-lvm --node node01
 pvecli guest restore 230 --archive backup.vma --storage local-lvm --allow-identity-mismatch --force
-pvecli guest restore 200 --type lxc --archive local:vztmpl/debian-12.tar.zst --storage local-lvm --node node01 --password 'secret' --ssh-public-keys "$(cat ~/.ssh/id_ed25519.pub)"
+printf '%s\n' "$ROOT_PW" | pvecli guest restore 200 --type lxc --archive local:vztmpl/debian-12.tar.zst \
+  --storage local-lvm --node node01 --password-stdin --ssh-public-keys "$(cat ~/.ssh/id_ed25519.pub)"
+pvecli guest restore 231 --archive PBS_HomeLAB:backup/vm/230/2026-11-06T14:45:00Z --storage local-lvm --node node01 --no-wait
 ```
+
+The command waits for the restore task (`--timeout`, default 21600 s = 6 h) and prints
+`Guest 230 restored`. With `--no-wait` it prints
+`Restore task started; follow it with: pvecli task wait <upid>`. A failed task is an error
+(`restore of 230: ...`), exit status 1.
+
+`--force` destroys the current disks of the guest, so it asks first:
+`Overwrite guest 230 on node01 with <archive>? Its current disks are destroyed`. Without a terminal,
+or with `-o json`/`-o yaml`, it refuses unless `--yes` is given. A restore into a free ID does not ask.
+
+If the guest does not exist, `--node` is required (`--node is required when the guest does not already exist`).
+If pvecli cannot check whether it exists, it stops instead of guessing.
 
 | Flag | Description |
 |------|-------------|
@@ -47,12 +61,21 @@ pvecli guest restore 200 --type lxc --archive local:vztmpl/debian-12.tar.zst --s
 | `--allow-identity-mismatch` | Overwrite a guest with a backup that belongs to a different guest uid. `force` alone is not enough in 9.3 |
 | `--force` | Overwrite an existing guest |
 | `--unique` | Assign new MAC addresses and do not adopt the backup guest uid |
-| `--password` | Root password applied to a restored container |
+| `--password-stdin` | Read the container root password from the first line of stdin (preferred) |
+| `--password` | Root password applied to a restored container. Visible in the process list and shell history; use `--password-stdin` |
 | `--ssh-public-keys` | OpenSSH public keys applied to a restored container, one key per line |
+| `--timeout` | Seconds to wait for the restore task (default 21600) |
+| `--no-wait` | Return once the task is queued |
+| `-y`, `--yes` | Do not ask for confirmation (`--force`) |
 
 ## config
 
 Set guest configuration keys. Repeat `--set` for several keys. Values may themselves contain `=`.
+`--node` and `--type` are detected from the guest when omitted.
+
+The command asks first, naming the keys: `Change the configuration of qemu 230 on node04 (machine)?`.
+Without a terminal, or with `-o json`/`-o yaml`, it refuses unless `--yes` is given. A change that
+needs a restart of the guest is stored as pending by Proxmox VE.
 
 ```bash
 pvecli guest config 230 --set machine=11.0+pve2
@@ -84,5 +107,5 @@ PUT  /api2/json/nodes/{node}/{type}/{vmid}/config
 
 - [agent](agent) - Read the guest clock
 - [start](start) - Clock sync when starting a hibernated VM
-- [migrate](migrate) - Migration config check and conntrack
+- [vm migrate](migrate) - Migration config check and conntrack
 - [cluster](cluster) - Cluster id and next guest ID policy

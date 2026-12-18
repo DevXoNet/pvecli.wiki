@@ -91,7 +91,9 @@ pvecli cluster options set --consent-text "Authorized use only"
 | `--consent-text` | login consent text, stored base64-encoded |
 | `--delete` | comma-separated options to remove |
 
-Only flags that are present on the command line are sent.
+Only flags that are present on the command line are sent. `cluster options set` asks first, naming
+the options: `Change cluster-wide options (next-id, user-tokens)?`. Without a terminal, or with
+`-o json`/`-o yaml`, it refuses unless `--yes` (`-y`) is given.
 
 ## Next guest ID
 
